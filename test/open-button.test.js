@@ -64,3 +64,17 @@ test("typing inside a link: no button appears while hot; it comes back only afte
   assert.equal(after[0].type, "mdlink");
   assert.equal(after[0].at, s.sliceDoc().indexOf(" 뒤"), "at the end of the (now longer) link");
 });
+
+test("read-only reveals no markers around the caret — the page looks the same wherever the selection is", () => {
+  const ranges = (state) => {
+    const out = [];
+    state.field(preview).deco.between(0, state.doc.length, (from, to) => { out.push(from + "-" + to); });
+    return out.join(",");
+  };
+  const ro = createState(DOC, { ...opts, readOnly: true });
+  const inLink = DOC.indexOf("[요리") + 3;
+  assert.equal(ranges(at(ro, inLink)), ranges(at(ro, 0)), "caret inside the link changes nothing");
+  assert.equal(ranges(at(ro, DOC.length)), ranges(at(ro, 0)));
+  const rw = createState(DOC, opts);
+  assert.notEqual(ranges(at(rw, inLink)), ranges(at(ro, inLink)), "editable still reveals the link being edited");
+});

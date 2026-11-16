@@ -115,7 +115,10 @@ function build(state) {
   const doc = state.doc;
   const scan = state.facet(efConfig).scan;
   const readOnly = state.readOnly;
-  const sels = state.selection.ranges.map((r) => ({ from: r.from, to: r.to }));
+  // Read-only shows the finished page: nothing is revealed around the caret. A host that switches between
+  // reading (read-only) and writing with the same editor otherwise shows raw markers on whatever line the
+  // selection happens to sit (the document end on load), and the page would jump when writing starts.
+  const sels = readOnly ? [] : state.selection.ranges.map((r) => ({ from: r.from, to: r.to }));
   // 「열기 ↗」 shows only for a bare caret strictly inside a link (not at its edge, where typing continues).
   // build() never runs while frozen (composing / hot), so the button never appears during text entry.
   const caret = !readOnly && state.facet(efConfig).openButton && sels.length === 1 && sels[0].from === sels[0].to ? sels[0].from : -1;

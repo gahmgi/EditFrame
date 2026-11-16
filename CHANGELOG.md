@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — 2026-11-16
+
+- Read-only reveals no markers around the selection. A host that reads and writes with the same editor (WorkNote
+  phones: read-only until tapped) showed raw markers on whatever line the selection sat on (the document end on
+  load), and the page jumped when writing started. `test/open-button.test.js`.
+
 ## Unreleased — 2026-11-11
 
 - Strikethrough toggle: Alt+Shift+5 (as in Google Docs; first shipped as Ctrl/⌘+Shift+X, moved away from Ctrl+X/cut) wraps the selection in `~~…~~` and unwraps it on a second press
