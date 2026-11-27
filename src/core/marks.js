@@ -170,17 +170,125 @@ export function revealsPrefix(sels, lineFrom, markerTo) {
   return (sels || []).some((r) => r.from <= markerTo && r.to >= lineFrom && !(r.from === r.to && r.from === markerTo));
 }
 
+// ---------- list nesting: Tab / Shift+Tab / Enter and Backspace on an empty sub-item ----------
+// Markdown nests an item only when it starts at the **content column** of the item above it: two columns
+// under `- `, three under `1. `, four under `10. `. Anything else renders as something the user did not
+// mean — `1. one` / `  2. sub` is a flat list, six spaces before `- first` is a code block. So indenting is
+// not "add two spaces": it moves an item to the next column that is a real nesting level, and stops there.
+//
+// `above` is the lines before the item, **nearest first** (an iterable that can be walked more than once;
+// it is read lazily and only as far as needed). Both functions return the item's new shape, or null when there is nowhere to go:
+//   { indent, number? } — indentation in columns; `number` only for an ordered item whose number changes
+// Only the item itself is described. Other lines (later siblings and their numbers) are never touched.
+
+const isItem = (b) => !!b && (b.type === "bullet" || b.type === "task" || b.type === "ordered");
+const DIGITS_RE = /^\d+/;
+
+export function isListItem(text) { return isItem(scanBlock(text)); }
+
+// An item with nothing after its marker that sits below the top level.
+export function isEmptySubItem(text) {
+  const s = String(text == null ? "" : text);
+  const b = scanBlock(s);
+  return isItem(b) && b.from > 0 && s.slice(b.to).trim() === "";
+}
+
+// Column where an item's content starts — where its children must start. null when the indentation holds
+// a tab (columns are then ambiguous; callers fall back to plain behaviour).
+function contentColumn(s, b) {
+  if (s.slice(0, b.from).includes("\t")) return null;
+  const markerEnd = b.from + (b.type === "ordered" ? DIGITS_RE.exec(s.slice(b.from))[0].length + 1 : 1);
+  const first = b.type === "task" ? b.box : b.to;
+  const gap = s.slice(markerEnd, first);
+  // One to four spaces before the content count; an empty item or a wider gap nests at marker + 1.
+  return gap.length >= 1 && gap.length <= 4 && !gap.includes("\t") && s.slice(first).trim() !== "" ? first : markerEnd + 1;
+}
+
+// Number for an ordered item that lands on column `indent`: one more than the ordered sibling above it at
+// that column, else 1 (first child, or the list above is bullets).
+function numberAt(indent, above) {
+  for (const t of above) {
+    const b = scanBlock(t);
+    if (!isItem(b)) { if (String(t).trim() === "") continue; break; }
+    if (b.from > indent) continue;
+    return b.from === indent && b.type === "ordered" ? b.number + 1 : 1;
+  }
+  return 1;
+}
+
+const shaped = (b, indent, above) => {
+  const res = { indent };
+  if (b.type === "ordered") {
+    const n = numberAt(indent, above);
+    if (n !== b.number) res.number = n;
+  }
+  return res;
+};
+
+// Tab. The line above must be a list item; the item moves to the nearest nesting column to its right —
+// a sibling of an ancestor first, at most a child of the line above.
+export function indentItem(text, above) {
+  const s = String(text == null ? "" : text);
+  const b = scanBlock(s);
+  if (!isItem(b) || s.slice(0, b.from).includes("\t")) return null;
+  let min = Infinity, target = Infinity;
+  for (const t of above) {
+    const p = scanBlock(t);
+    if (!isItem(p)) break;
+    const col = contentColumn(String(t), p);
+    if (col == null) break;
+    if (p.from < min) {
+      min = p.from;
+      if (col > b.from && col < target) target = col;
+    }
+    if (p.from === 0 || p.from <= b.from) break; // nothing further up can offer a nearer column
+  }
+  return target === Infinity ? null : shaped(b, target, above);
+}
+
+// Shift+Tab. The item moves out to the column of its parent (the nearest less-indented item above);
+// without one it loses two columns.
+export function outdentItem(text, above) {
+  const s = String(text == null ? "" : text);
+  const b = scanBlock(s);
+  if (!isItem(b) || b.from === 0 || s.slice(0, b.from).includes("\t")) return null;
+  let target = Math.max(0, b.from - 2);
+  for (const t of above) {
+    const p = scanBlock(t);
+    if (!isItem(p)) { if (String(t).trim() === "") continue; break; }
+    if (p.from < b.from) { if (!String(t).slice(0, p.from).includes("\t")) target = p.from; break; }
+  }
+  return shaped(b, target, above);
+}
+
+// Line-offset changes that give an item the shape from indentItem / outdentItem: spaces added or removed at
+// the line start, and the digits replaced when the number changes. Sorted, non-overlapping.
+export function itemChanges(text, shape) {
+  const s = String(text == null ? "" : text);
+  const b = scanBlock(s);
+  const out = [];
+  if (shape.indent > b.from) out.push({ from: 0, to: 0, insert: " ".repeat(shape.indent - b.from) });
+  else if (shape.indent < b.from) out.push({ from: 0, to: b.from - shape.indent, insert: "" });
+  if (shape.number != null) out.push({ from: b.from, to: b.from + DIGITS_RE.exec(s.slice(b.from))[0].length, insert: String(shape.number) });
+  return out;
+}
+
 // ---------- Enter: continue a list ----------
 // Only when the caret is after the marker. Returns:
 //   { insert }        — text to insert at the caret (newline + same indent + marker)
-//   { clear: [a, b] } — Enter on an empty item: remove the marker to end the list (line offsets)
+//   { outdent: true } — Enter on an empty sub-item: move it out one level (outdentItem), keeping the marker
+//   { clear: [a, b] } — Enter on an empty top-level item: remove the marker to end the list (line offsets)
 //   null              — default behaviour (plain newline)
 export function continueList(text, caret) {
   const s = String(text == null ? "" : text);
   const b = scanBlock(s);
   if (!b || b.type === "heading" || caret < b.to) return null;
   const indent = s.slice(0, b.from);
-  if (s.slice(b.to).trim() === "" && caret >= s.length) return { clear: [b.from, s.length] };
+  if (s.slice(b.to).trim() === "" && caret >= s.length) {
+    // Removing only the marker would leave the indentation: the screen shows a plain line, the text is
+    // still a continuation of the item above.
+    return isEmptySubItem(s) && !indent.includes("\t") ? { outdent: true } : { clear: [b.from, s.length] };
+  }
   let marker;
   if (b.type === "task") marker = `${b.marker} [ ] `;
   else if (b.type === "bullet") marker = `${b.marker} `;

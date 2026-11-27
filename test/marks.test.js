@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scanLine, scanBlock, indentLevel, isFence, isHr, touches, revealsPrefix, continueList, toggledCheckChar, createScanner, shortUrl, taskShorthand } from "../src/core/marks.js";
+import { scanLine, scanBlock, indentLevel, isFence, isHr, touches, revealsPrefix, continueList, toggledCheckChar, createScanner, shortUrl, taskShorthand, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges } from "../src/core/marks.js";
 import { worknotePreset, WN_LINK_RE, WN_OP_RE } from "../src/presets/worknote.js";
 
 // Live-preview judgement. Each test cuts the hidden ranges and checks the letters left over — an
@@ -118,11 +118,15 @@ test("10 reveal: inline marks on touch; a caret right after a line marker does n
   assert.equal(revealsPrefix([{ from: 107, to: 107 }], 100, 106), false);
 });
 
-test("11 Enter: continue the list at the same indent; an empty item ends it", () => {
+test("11 Enter: continue the list at the same indent; an empty item steps out, at the top level it ends the list", () => {
   assert.deepEqual(continueList("- [x] 끝난 일", 9), { insert: "\n- [ ] " }, "after a done item comes an empty box");
   assert.deepEqual(continueList("  - 하위", 6), { insert: "\n  - " });
   assert.deepEqual(continueList("- [ ] ", 6), { clear: [0, 6] });
-  assert.deepEqual(continueList("  - ", 4), { clear: [2, 4] });
+  assert.deepEqual(continueList("  - ", 4), { outdent: true }, "empty sub-item: one level out, marker kept");
+  assert.deepEqual(continueList("   2. ", 6), { outdent: true });
+  assert.deepEqual(continueList("  - [ ] ", 8), { outdent: true });
+  assert.deepEqual(continueList("	- ", 3), { clear: [1, 3] }, "tab indentation: columns are ambiguous, old behaviour");
+  assert.deepEqual(continueList("  > ", 4), { clear: [2, 4] }, "quotes do not nest by indentation");
   assert.equal(continueList("## 제목", 5), null, "headings: plain newline");
   assert.equal(continueList("그냥 문장", 3), null);
   assert.equal(continueList("- [ ] 할 일", 3), null, "caret inside the marker: default");
@@ -172,4 +176,79 @@ test("task shorthand: only `[]` at the line start becomes `- [ ] `", () => {
     assert.equal(taskShorthand(s), null, JSON.stringify(s) + " stays as typed");
   }
   assert.equal(scanBlock("- [ ] 할 일").type, "task");
+});
+
+// ---------- list nesting (Tab / Shift+Tab / Enter and Backspace on an empty sub-item) ----------
+// `above` is nearest first. `moved` applies the judged changes to the line, as keys.js does.
+const moved = (text, shape) => {
+  let out = text;
+  for (const c of [...itemChanges(text, shape)].reverse()) out = out.slice(0, c.from) + c.insert + out.slice(c.to);
+  return out;
+};
+const tab = (text, above) => { const s = indentItem(text, above); return s ? moved(text, s) : null; };
+const untab = (text, above) => { const s = outdentItem(text, above); return s ? moved(text, s) : null; };
+
+test("list items and empty sub-items are told apart from other lines", () => {
+  for (const t of ["- a", "  * b", "- [ ] c", "3. d", "   1) e"]) assert.ok(isListItem(t), t);
+  for (const t of ["plain", "# h", "> q", "", "- - -", "  text"]) assert.ok(!isListItem(t), t);
+  assert.ok(isEmptySubItem("  - "));
+  assert.ok(isEmptySubItem("   1. "));
+  assert.ok(isEmptySubItem("  - [ ] "));
+  assert.ok(!isEmptySubItem("- "), "top level");
+  assert.ok(!isEmptySubItem("  - x"), "has content");
+  assert.ok(!isEmptySubItem("  "), "not an item");
+});
+
+test("Tab nests one level under the line above and no further", () => {
+  assert.equal(tab("- first", []), null, "first line: nothing to nest under");
+  assert.equal(tab("- first", ["plain text"]), null, "line above is not a list");
+  assert.equal(tab("- first", ["", "- a"]), null, "a blank line above: not a list line");
+  assert.equal(tab("- b", ["- a"]), "  - b");
+  assert.equal(tab("  - b", ["- a"]), null, "already a child of the line above — six spaces would be a code block");
+  assert.equal(tab("- [ ] b", ["- [ ] a"]), "  - [ ] b", "a task nests under the bullet column, not the box");
+  assert.equal(tab("- b", ["- [x] a"]), "  - b");
+});
+
+test("Tab walks through the levels of the list above, nearest column first", () => {
+  const above = ["    - c", "  - b", "- a"];
+  assert.equal(tab("- d", above), "  - d", "sibling of b");
+  assert.equal(tab("  - d", above), "    - d", "sibling of c");
+  assert.equal(tab("    - d", above), "      - d", "child of c");
+  assert.equal(tab("      - d", above), null);
+});
+
+test("Tab under an ordered item uses its content column and restarts the number", () => {
+  assert.equal(tab("2. sub", ["1. one"]), "   1. sub", "three columns under `1. `");
+  assert.equal(tab("11. sub", ["10. ten"]), "    1. sub", "four columns under `10. `");
+  assert.equal(tab("- sub", ["1. one"]), "   - sub", "a bullet under a number needs three columns too");
+  assert.equal(tab("3. c", ["   1. b", "1. a"]), "   2. c", "continues the ordered sibling at the new level");
+  assert.equal(tab("3. c", ["   - b", "1. a"]), "   1. c", "the siblings there are bullets: start at 1");
+  assert.equal(tab("2) sub", ["1) one"]), "   1) sub", "the delimiter is kept");
+  assert.equal(tab("1. sub", ["- a"]), "  1. sub", "no change of number when it is already right");
+});
+
+test("Shift+Tab moves an item out to its parent's column", () => {
+  assert.equal(untab("- a", []), null, "top level");
+  assert.equal(untab("  - b", ["- a"]), "- b");
+  assert.equal(untab("   - b", ["1. a"]), "- b", "all three columns under a number");
+  assert.equal(untab("    - c", ["  - b", "- a"]), "  - c");
+  assert.equal(untab("    - d", ["    - c", "  - b", "- a"]), "  - d", "skips siblings to find the parent");
+  assert.equal(untab("  - b", ["plain"]), "- b", "no parent: two columns");
+  assert.equal(untab("    - b", []), "  - b");
+  assert.equal(untab("  - b", ["", "- a"]), "- b", "a blank line inside a loose list is skipped");
+  assert.equal(untab("	- b", ["- a"]), null, "tab indentation is left to the plain behaviour");
+});
+
+test("Shift+Tab renumbers only the item itself", () => {
+  assert.equal(untab("   2. c", ["   1. b", "1. a"]), "2. c", "follows `1. a`");
+  assert.equal(untab("   1. b", ["1. a"]), "2. b");
+  assert.equal(untab("   1. b", ["- a"]), "1. b", "the level above is bullets");
+  assert.equal(untab("  1. b", ["text"]), "1. b");
+});
+
+test("item changes are minimal: spaces at the line start, digits only when the number changes", () => {
+  assert.deepEqual(itemChanges("- b", { indent: 2 }), [{ from: 0, to: 0, insert: "  " }]);
+  assert.deepEqual(itemChanges("    - b", { indent: 2 }), [{ from: 0, to: 2, insert: "" }]);
+  assert.deepEqual(itemChanges("12. sub", { indent: 4, number: 1 }), [{ from: 0, to: 0, insert: "    " }, { from: 0, to: 2, insert: "1" }]);
+  assert.deepEqual(itemChanges("   2. c", { indent: 0, number: 3 }), [{ from: 0, to: 3, insert: "" }, { from: 3, to: 4, insert: "3" }]);
 });

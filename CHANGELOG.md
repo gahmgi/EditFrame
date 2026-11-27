@@ -2,6 +2,22 @@
 
 ## Unreleased — 2026-11-27
 
+- List keys follow markdown's nesting columns instead of "two spaces". Four cases where the screen and the text
+  disagreed:
+  - Enter on an empty sub-item steps out one level and keeps the marker (`- a` / `  - b` / `- c`; it used to leave
+    `  c`, a continuation of `b` that looked like a plain line). On an empty top-level item it still ends the list.
+  - Backspace on an empty sub-item does the same. An item with content still loses only its marker.
+  - Tab nests a list item at most one level under the line above, and not at all when that line is not a list
+    item (six spaces before `- first` is a code block in marked). It walks the levels of the list above, nearest
+    first. Plain lines keep the two-space Tab.
+  - A child of a numbered item starts at the parent's content column — three under `1. `, four under `10. ` — and
+    at `1.` (`1. one` / `  2. sub` renders as a flat list). Bullets under a number get the same column.
+  - Shift+Tab moves an item out to its parent's column. An ordered item that moves alone is renumbered for its
+    new level; no other line is touched (later siblings keep their numbers). A selected block moves by its first
+    item's step and keeps its text.
+  Judgement in marks.js (`indentItem`, `outdentItem`, `itemChanges`, `isEmptySubItem`), keys in keys.js;
+  `test/marks.test.js`, `test/list-keys.test.js` (typed key runs, CRLF included).
+  Known: the drawn depth is still `columns / 2`, so a child of `10. ` (four columns) is drawn two steps in.
 - Task shorthand: typing `[]` and a space at the start of a line (after indentation) writes the GFM marker
   `- [ ] `. Nothing else is rewritten (`[ ] `, `- [] `, brackets inside a sentence stay as typed). It is its own
   undo step: one undo gives back `[] `. `taskShorthand` in marks.js, `taskShorthandInput` in keys.js;
