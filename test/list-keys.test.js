@@ -149,3 +149,22 @@ test("stepping in or out redraws at once — it is not held back as typing", () 
     assert.equal(v.state.field(preview).frozen, false, keys.join(" "));
   }
 });
+
+test("two selections that share a line: every selected line still moves once", () => {
+  const v = run(lines("- a", "- b", "- c", "- d", "- e"));
+  const L = (n) => v.state.doc.line(n);
+  v.dispatch({ selection: EditorSelection.create([EditorSelection.range(L(2).from, L(3).to), EditorSelection.range(L(3).from + 1, L(5).to)]) });
+  KEYS.Tab(v);
+  assert.equal(text(v), lines("- a", "  - b", "  - c", "  - d", "  - e"));
+});
+
+test("a selection that ends at the start of the next line leaves that line alone", () => {
+  const v = run(lines("- a", "- b", "- c"));
+  v.dispatch({ selection: EditorSelection.range(v.state.doc.line(2).from, v.state.doc.line(3).from) });
+  KEYS.Tab(v);
+  assert.equal(text(v), lines("- a", "  - b", "- c"));
+  const p = run(lines("one", "two"));
+  p.dispatch({ selection: EditorSelection.range(0, p.state.doc.line(2).from) });
+  KEYS.Tab(p);
+  assert.equal(text(p), lines("  one", "two"));
+});

@@ -182,6 +182,8 @@ export function revealsPrefix(sels, lineFrom, markerTo) {
 // Only the item itself is described. Other lines (later siblings and their numbers) are never touched.
 
 const isItem = (b) => !!b && (b.type === "bullet" || b.type === "task" || b.type === "ordered");
+// Lines a walk up to the parent may pass: blank lines (loose lists) and indented text (an item's own paragraph).
+const insideItem = (t) => /^(?:[ \t]+\S|\s*$)/.test(String(t));
 const DIGITS_RE = /^\d+/;
 
 export function isListItem(text) { return isItem(scanBlock(text)); }
@@ -209,7 +211,7 @@ function contentColumn(s, b) {
 function numberAt(indent, above) {
   for (const t of above) {
     const b = scanBlock(t);
-    if (!isItem(b)) { if (String(t).trim() === "") continue; break; }
+    if (!isItem(b)) { if (insideItem(t)) continue; break; }
     if (b.from > indent) continue;
     return b.from === indent && b.type === "ordered" ? b.number + 1 : 1;
   }
@@ -255,7 +257,7 @@ export function outdentItem(text, above) {
   let target = Math.max(0, b.from - 2);
   for (const t of above) {
     const p = scanBlock(t);
-    if (!isItem(p)) { if (String(t).trim() === "") continue; break; }
+    if (!isItem(p)) { if (insideItem(t)) continue; break; }
     if (p.from < b.from) { if (!String(t).slice(0, p.from).includes("\t")) target = p.from; break; }
   }
   return shaped(b, target, above);

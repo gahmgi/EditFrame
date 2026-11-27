@@ -17,6 +17,7 @@
     item's step and keeps its text.
   Judgement in marks.js (`indentItem`, `outdentItem`, `itemChanges`, `isEmptySubItem`), keys in keys.js;
   `test/marks.test.js`, `test/list-keys.test.js` (typed key runs, CRLF included).
+  A selection that ends at the very start of a line no longer moves that line.
   Known: the drawn depth is still `columns / 2`, so a child of `10. ` (four columns) is drawn two steps in.
 - Outdent redraws at once. It was dispatched as `delete.dedent`, which the IME guard counts as typing, so an item
   that stepped out kept its old depth on screen until 400 ms after the user stopped typing (Shift+Tab had the same

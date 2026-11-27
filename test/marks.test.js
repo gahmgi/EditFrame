@@ -252,3 +252,9 @@ test("item changes are minimal: spaces at the line start, digits only when the n
   assert.deepEqual(itemChanges("12. sub", { indent: 4, number: 1 }), [{ from: 0, to: 0, insert: "    " }, { from: 0, to: 2, insert: "1" }]);
   assert.deepEqual(itemChanges("   2. c", { indent: 0, number: 3 }), [{ from: 0, to: 3, insert: "" }, { from: 3, to: 4, insert: "3" }]);
 });
+
+test("Shift+Tab finds the parent past the item's own paragraph lines", () => {
+  assert.equal(untab("    - x", ["  para", "- a"]), "- x", "an indented paragraph belongs to the item above");
+  assert.equal(untab("   2. x", ["   more", "   1. b", "1. a"]), "2. x");
+  assert.equal(untab("  - x", ["para", "- a"]), "- x", "unindented text ends the list: two columns");
+});

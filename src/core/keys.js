@@ -51,11 +51,14 @@ export function shiftLines(view, dir) {
   const changes = [];
   const seen = new Set();
   for (const r of state.selection.ranges) {
-    const first = state.doc.lineAt(r.from).number, last = state.doc.lineAt(r.to).number;
+    const first = state.doc.lineAt(r.from).number;
+    let last = state.doc.lineAt(r.to).number;
+    // A selection that ends at the very start of a line does not include that line.
+    if (last > first && r.to === state.doc.line(last).from) last -= 1;
     let unit = INDENT_UNIT.length;
     let from = first;
-    if (isListItem(state.doc.line(first).text) && !/^[ ]*\t/.test(state.doc.line(first).text)) {
-      if (seen.has(first)) continue;
+    // A first line another range already moved is skipped on its own; the rest of this range still moves.
+    if (!seen.has(first) && isListItem(state.doc.line(first).text) && !/^[ ]*\t/.test(state.doc.line(first).text)) {
       const step = itemShift(state, first, dir);
       if (!step) { for (let n = first; n <= last; n++) seen.add(n); continue; }
       seen.add(first);
