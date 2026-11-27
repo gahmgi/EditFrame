@@ -4,6 +4,7 @@ import { EditorSelection } from "@codemirror/state";
 import { undo } from "@codemirror/commands";
 import { createState } from "../src/index.js";
 import { enterList, backspaceMarker, shiftLines } from "../src/core/keys.js";
+import { preview } from "../src/core/preview.js";
 
 // List keys on a real EditorState: what the text is after a run of keys. Each case is typed the way a user
 // types it — letters, Enter, Tab, Shift+Tab, Backspace — and the whole document is compared.
@@ -136,4 +137,15 @@ test("CRLF documents: the same keys, the same text, every break still \\r\\n", (
   assert.equal(c.state.doc.lines, 2);
   const d = run(crlf("- first", "- second"), "Tab", "Tab");
   assert.equal(text(d), crlf("- first", "  - second"));
+});
+
+test("stepping in or out redraws at once — it is not held back as typing", () => {
+  // Typing leaves the preview "hot" (decorations held still for the IME). A list key must not: the item
+  // would keep its old depth on screen while the text has already moved.
+  const typed = run("", "- a", "Enter", "Tab", "b");
+  assert.equal(typed.state.field(preview).frozen, "hot", "plain typing is still guarded");
+  for (const keys of [["Enter", "Enter"], ["Enter", "Backspace"], ["ShiftTab"], ["Enter", "Tab"]]) {
+    const v = run("", "- a", "Enter", "Tab", "b", ...keys);
+    assert.equal(v.state.field(preview).frozen, false, keys.join(" "));
+  }
 });

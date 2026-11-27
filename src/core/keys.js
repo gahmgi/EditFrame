@@ -9,6 +9,14 @@ import { tablesOf } from "./preview.js";
 
 export const INDENT_UNIT = "  ";
 
+// Indent and outdent are commands, not typing: the preview must redraw the line at its new depth at once.
+// CodeMirror's own name for an outdent is "delete.dedent", but the IME guard (preview.js) treats every
+// "delete…" as typing and holds decorations still for HOT_MS — an item that stepped out kept being drawn one
+// level in while the user typed on. These keys never run during a composition (keymaps skip composing
+// events), and Tab ("input.indent") and Enter ("input") already redraw at once.
+const INDENT_EVENT = "input.indent";
+const OUTDENT_EVENT = "input.dedent";
+
 // The lines before line `n`, nearest first — read one at a time, only as far as the judgement walks.
 const linesAbove = (doc, n) => ({
   *[Symbol.iterator]() { for (let k = n - 1; k >= 1; k--) yield doc.line(k).text; },
@@ -69,7 +77,7 @@ export function shiftLines(view, dir) {
       }
     }
   }
-  if (changes.length) view.dispatch({ changes, userEvent: dir > 0 ? "input.indent" : "delete.dedent" });
+  if (changes.length) view.dispatch({ changes, userEvent: dir > 0 ? INDENT_EVENT : OUTDENT_EVENT });
   return true;
 }
 
@@ -77,7 +85,7 @@ export function shiftLines(view, dir) {
 function outdentEmptyItem(view, line) {
   const step = itemShift(view.state, line.number, -1);
   if (!step || !step.changes.length) return false;
-  view.dispatch({ changes: step.changes, userEvent: "delete.dedent", scrollIntoView: true });
+  view.dispatch({ changes: step.changes, userEvent: OUTDENT_EVENT, scrollIntoView: true });
   return true;
 }
 

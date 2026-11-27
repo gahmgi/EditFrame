@@ -18,6 +18,10 @@
   Judgement in marks.js (`indentItem`, `outdentItem`, `itemChanges`, `isEmptySubItem`), keys in keys.js;
   `test/marks.test.js`, `test/list-keys.test.js` (typed key runs, CRLF included).
   Known: the drawn depth is still `columns / 2`, so a child of `10. ` (four columns) is drawn two steps in.
+- Outdent redraws at once. It was dispatched as `delete.dedent`, which the IME guard counts as typing, so an item
+  that stepped out kept its old depth on screen until 400 ms after the user stopped typing (Shift+Tab had the same
+  lag). Outdent is now `input.dedent`, like Tab's `input.indent`. The guard itself is unchanged; plain typing still
+  freezes (`test/list-keys.test.js`, `test/ime-guard.test.js`).
 - Task shorthand: typing `[]` and a space at the start of a line (after indentation) writes the GFM marker
   `- [ ] `. Nothing else is rewritten (`[ ] `, `- [] `, brackets inside a sentence stay as typed). It is its own
   undo step: one undo gives back `[] `. `taskShorthand` in marks.js, `taskShorthandInput` in keys.js;
