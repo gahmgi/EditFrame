@@ -125,7 +125,7 @@ test("11 Enter: continue the list at the same indent; an empty item steps out, a
   assert.deepEqual(continueList("  - ", 4), { outdent: true }, "empty sub-item: one level out, marker kept");
   assert.deepEqual(continueList("   2. ", 6), { outdent: true });
   assert.deepEqual(continueList("  - [ ] ", 8), { outdent: true });
-  assert.deepEqual(continueList("	- ", 3), { clear: [1, 3] }, "tab indentation: columns are ambiguous, old behaviour");
+  assert.deepEqual(continueList("\t- ", 3), { clear: [1, 3] }, "tab indentation: columns are ambiguous, old behaviour");
   assert.deepEqual(continueList("  > ", 4), { clear: [2, 4] }, "quotes do not nest by indentation");
   assert.equal(continueList("## 제목", 5), null, "headings: plain newline");
   assert.equal(continueList("그냥 문장", 3), null);
@@ -236,7 +236,7 @@ test("Shift+Tab moves an item out to its parent's column", () => {
   assert.equal(untab("  - b", ["plain"]), "- b", "no parent: two columns");
   assert.equal(untab("    - b", []), "  - b");
   assert.equal(untab("  - b", ["", "- a"]), "- b", "a blank line inside a loose list is skipped");
-  assert.equal(untab("	- b", ["- a"]), null, "tab indentation is left to the plain behaviour");
+  assert.equal(untab("\t- b", ["- a"]), null, "tab indentation is left to the plain behaviour");
 });
 
 test("Shift+Tab renumbers only the item itself", () => {
