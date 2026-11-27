@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scanLine, scanBlock, indentLevel, isFence, isHr, touches, revealsPrefix, continueList, toggledCheckChar, createScanner, shortUrl } from "../src/core/marks.js";
+import { scanLine, scanBlock, indentLevel, isFence, isHr, touches, revealsPrefix, continueList, toggledCheckChar, createScanner, shortUrl, taskShorthand } from "../src/core/marks.js";
 import { worknotePreset, WN_LINK_RE, WN_OP_RE } from "../src/presets/worknote.js";
 
 // Live-preview judgement. Each test cuts the hidden ranges and checks the letters left over — an
@@ -162,4 +162,14 @@ test("preset regexes are reusable across calls", () => {
   assert.ok(WN_LINK_RE.global && WN_OP_RE.global);
   const id = "0b7c9a52-3f1e-4c2a-9d84-6a1f2e3b4c5d";
   for (let k = 0; k < 3; k++) assert.equal(scanWN(`[[가|${id}]] [[나|${id}]]`).inline.length, 2);
+});
+
+test("task shorthand: only `[]` at the line start becomes `- [ ] `", () => {
+  assert.deepEqual(taskShorthand("[]"), { from: 0, insert: "- [ ] " });
+  assert.deepEqual(taskShorthand("  []"), { from: 2, insert: "- [ ] " }, "indentation is kept");
+  assert.deepEqual(taskShorthand("\t[]"), { from: 1, insert: "- [ ] " });
+  for (const s of ["[ ]", "- []", "-[ ]", "-[]", "[x]", "* []", "- [ ]", "메모 []", "1. []", "[링크]", "[[]", ""]) {
+    assert.equal(taskShorthand(s), null, JSON.stringify(s) + " stays as typed");
+  }
+  assert.equal(scanBlock("- [ ] 할 일").type, "task");
 });

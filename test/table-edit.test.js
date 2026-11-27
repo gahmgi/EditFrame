@@ -4,7 +4,7 @@ import { EditorSelection } from "@codemirror/state";
 import { undo } from "@codemirror/commands";
 import { createState } from "../src/index.js";
 import { tableEditSpec, appendRowSpec, tablePasteSpec, inFence } from "../src/core/table.js";
-import { enterList } from "../src/core/keys.js";
+import { enterList, taskShorthandInput } from "../src/core/keys.js";
 import { tableAt } from "../src/core/table-model.js";
 
 // Editor-level table edits: the transaction specs the widget dispatches, applied to a real EditorState.
@@ -115,4 +115,34 @@ test("paste: no table conversion inside a fenced code block (TSV stays text)", (
   const clip = { html: "", text: "a\tb\n1\t2" };
   assert.equal(tablePasteSpec(at(s0.doc.line(3).to), clip, parse), null);
   assert.ok(tablePasteSpec(at(s0.doc.line(5).to), clip, parse), "outside the fence, plain TSV (no HTML) still converts");
+});
+
+test("task shorthand typing: `[] ` becomes `- [ ] `, one undo gives back what was typed", () => {
+  const type = (doc, at) => {
+    const v = viewOf(createState(doc));
+    v.dispatch({ selection: EditorSelection.cursor(at ?? doc.length) });
+    const done = taskShorthandInput(v, v.state.selection.main.head, v.state.selection.main.head, " ");
+    return { v, done };
+  };
+  let r = type("[]");
+  assert.ok(r.done);
+  assert.equal(r.v.state.sliceDoc(), "- [ ] ");
+  assert.equal(r.v.state.selection.main.head, 6, "caret after the marker");
+  assert.ok(undo(r.v));
+  assert.equal(r.v.state.sliceDoc(), "[] ", "undo restores the literal text");
+
+  // CRLF document, indented line in the middle (CodeMirror counts a line break as one position).
+  r = type("앞줄\r\n  []\r\n뒷줄", 7);
+  assert.ok(r.done);
+  assert.equal(r.v.state.sliceDoc(), "앞줄\r\n  - [ ] \r\n뒷줄");
+  assert.equal(r.v.state.doc.lines, 3);
+
+  // Text after the caret is left as it is.
+  r = type("[]이미 쓴 글", 2);
+  assert.ok(r.done);
+  assert.equal(r.v.state.sliceDoc(), "- [ ] 이미 쓴 글");
+
+  for (const doc of ["- [ ]", "[ ]", "- []", "-[ ]", "문장 중간 []"]) assert.equal(type(doc).done, false, doc);
+  const ro = viewOf(createState("[]", { readOnly: true }));
+  assert.equal(taskShorthandInput(ro, 2, 2, " "), false);
 });

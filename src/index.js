@@ -19,7 +19,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { efConfig, coarsePointer } from "./core/config.js";
 import { preview, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo } from "./core/preview.js";
-import { editKeys } from "./core/keys.js";
+import { editKeys, taskShorthandHandler } from "./core/keys.js";
 import { pasteTables, releaseTable } from "./core/table.js";
 import { editFrameTheme } from "./core/theme.js";
 
@@ -52,6 +52,7 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       ...(sep ? [EditorState.lineSeparator.of(sep)] : []),
       history(),
       editKeys,
+      taskShorthandHandler,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorView.lineWrapping,
       threeFingerUndo,

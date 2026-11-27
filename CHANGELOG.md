@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — 2026-11-27
+
+- Task shorthand: typing `[]` and a space at the start of a line (after indentation) writes the GFM marker
+  `- [ ] `. Nothing else is rewritten (`[ ] `, `- [] `, brackets inside a sentence stay as typed). It is its own
+  undo step: one undo gives back `[] `. `taskShorthand` in marks.js, `taskShorthandInput` in keys.js;
+  `test/marks.test.js`, `test/table-edit.test.js`.
+
 ## Unreleased — 2026-11-16
 
 - Read-only reveals no markers around the selection. A host that reads and writes with the same editor (WorkNote

@@ -189,6 +189,18 @@ export function continueList(text, caret) {
   return { insert: "\n" + indent + marker };
 }
 
+// ---------- typing shorthand: `[] ` becomes a task ----------
+// GFM only knows `- [ ] `. Typing `[]` and a space at the start of a line (after indentation) is the one
+// shorthand for it. Given the text of the line **before the caret** at the moment a space is typed, returns
+// the marker to put there instead, or null (plain typing).
+//   { from, insert } — replace [from, caret) with `insert` (which already ends in the typed space)
+// Nothing else is rewritten: `[ ] `, `- [] `, `-[ ] ` and brackets inside a sentence stay as typed.
+const SHORT_TASK_RE = /^([ \t]*)\[\]$/;
+export function taskShorthand(before) {
+  const m = SHORT_TASK_RE.exec(String(before == null ? "" : before));
+  return m ? { from: m[1].length, insert: "- [ ] " } : null;
+}
+
 // Flip the state character of a checkbox. `box` is the line offset of `[`. Done is a lowercase x.
 export function toggledCheckChar(text, box) {
   const ch = String(text || "")[box + 1];

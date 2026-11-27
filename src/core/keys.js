@@ -1,8 +1,8 @@
 // Keyboard behaviour that makes hidden markers usable.
 
 import { Prec, EditorSelection } from "@codemirror/state";
-import { keymap } from "@codemirror/view";
-import { continueList, scanBlock } from "./marks.js";
+import { keymap, EditorView } from "@codemirror/view";
+import { continueList, scanBlock, taskShorthand } from "./marks.js";
 import { toggleBoldSelection, toggleStrikeSelection, toggleUnderlineSelection } from "./format.js";
 import { backspaceAfterTable, withLineBreaks } from "./table.js";
 import { tablesOf } from "./preview.js";
@@ -100,6 +100,29 @@ export function backspaceMarker(view) {
   view.dispatch({ changes: { from: line.from + b.from, to: line.from + b.to }, userEvent: "delete.backward" });
   return true;
 }
+
+// Typing `[]` and a space at the start of a line writes the GFM task marker `- [ ] ` instead (marks.js
+// taskShorthand). The user typed it, so this is an edit, not a silent rewrite — and it is its own undo step:
+// the space goes in as plain typing first, then the marker replaces it, so one undo gives back `[] `.
+// Brackets and the space are never part of a Hangul composition; while one is active nothing is done.
+export function taskShorthandInput(view, from, to, text) {
+  const { state } = view;
+  if (text !== " " || from !== to || state.readOnly || view.composing) return false;
+  if (state.selection.ranges.length > 1) return false;
+  const line = state.doc.lineAt(from);
+  const res = taskShorthand(line.text.slice(0, from - line.from));
+  if (!res) return false;
+  view.dispatch({ changes: { from, insert: " " }, selection: { anchor: from + 1 }, userEvent: "input.type" });
+  const start = line.from + res.from;
+  view.dispatch({
+    changes: { from: start, to: from + 1, insert: res.insert },
+    selection: { anchor: start + res.insert.length },
+    userEvent: "input.shorthand",
+    scrollIntoView: true,
+  });
+  return true;
+}
+export const taskShorthandHandler = EditorView.inputHandler.of(taskShorthandInput);
 
 export const editKeys = Prec.high(keymap.of([
   { key: "Enter", run: enterList },
