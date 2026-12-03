@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased - 2026-12-04
+
+- Line folds (`options.folds`, `src/core/folds.js`). The host decides which lines to fold and EditFrame draws them:
+  `compute(text)` returns groups `{ key, label, detail?, lines: [[from, to]], after }` (1-based, inclusive). A closed
+  group hides its lines and shows one text button after line `after`; open, the lines stay in place with the class
+  `ef-fold-line`. `isOpen(key)` restores a remembered state and `onToggle(key, open)` reports clicks.
+  Folds are drawn **only while read-only**: in editing mode every line is visible, so a selection can never span
+  hidden text and delete it unseen. Leaving read-only unfolds at once. Nothing rewrites text: the round-trip test
+  gained a `readOnly+folds` option set; `test/folds.test.js` covers hiding, toggling, the read-only switch and a
+  host that throws or returns lines out of range.
+  First use: WorkNote folds lines that AI tools wrote into a daily log, so a reader on a phone sees their own notes.
+
 ## Unreleased — 2026-11-27
 
 - List keys follow markdown's nesting columns instead of "two spaces". Four cases where the screen and the text

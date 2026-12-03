@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EditorView } from "@codemirror/view";
+import { createState } from "../src/index.js";
+import { toggleFold } from "../src/core/folds.js";
+
+// Line folds (core/folds.js): the host says which lines to fold; EditFrame hides them only while read-only.
+const DOC = ["## 장보기", "- 09:00 우유", "- 09:10 [메모] 자동 기록", "  이어진 줄", "- 09:20 빵", "## 다음"].join("\n");
+const compute = () => [{ key: "장보기", label: "접힌 줄 1건", detail: "메모 1", lines: [[3, 4]], after: 5 }];
+
+// Every DecorationSet the state provides (functions of the view are skipped: block folds are never those).
+function decos(state) {
+  const out = [];
+  for (const d of state.facet(EditorView.decorations)) {
+    if (typeof d === "function") continue;
+    d.between(0, state.doc.length, (from, to, value) => { out.push({ from, to, spec: value.spec }); });
+  }
+  return out;
+}
+const hidden = (state) => decos(state).filter((d) => d.spec.block && !d.spec.widget).map((d) => state.sliceDoc(d.from, d.to));
+const buttons = (state) => decos(state).filter((d) => d.spec.widget?.group).map((d) => d.spec.widget);
+const dimmed = (state) => decos(state).filter((d) => d.spec.class === "ef-fold-line").length;
+
+test("folds: read-only hides the host's lines and adds one button after the given line", () => {
+  const s = createState(DOC, { readOnly: true, folds: { compute } });
+  assert.deepEqual(hidden(s), ["- 09:10 [메모] 자동 기록\n  이어진 줄"]);
+  const [b] = buttons(s);
+  assert.equal(b.group.label, "접힌 줄 1건");
+  assert.equal(b.open, false);
+  assert.equal(s.sliceDoc(), DOC); // drawing only
+});
+
+test("folds: editing shows every line - nothing hidden that a selection could delete unseen", () => {
+  const s = createState(DOC, { readOnly: false, folds: { compute } });
+  assert.deepEqual(hidden(s), []);
+  assert.equal(buttons(s).length, 0);
+});
+
+test("folds: toggling opens in place (dimmed lines), reports to the host, and closes again", () => {
+  const seen = [];
+  let s = createState(DOC, { readOnly: true, folds: { compute, onToggle: (k, on) => seen.push([k, on]) } });
+  s = s.update({ effects: toggleFold.of("장보기") }).state;
+  assert.deepEqual(hidden(s), []);
+  assert.equal(dimmed(s), 2);
+  assert.equal(buttons(s)[0].open, true);
+  s = s.update({ effects: toggleFold.of("장보기") }).state;
+  assert.equal(hidden(s).length, 1);
+  assert.deepEqual(seen, [["장보기", true], ["장보기", false]]);
+});
+
+test("folds: isOpen restores the host's remembered state; a doc change keeps it and recomputes lines", () => {
+  let s = createState(DOC, { readOnly: true, folds: { compute: (t) => (t.includes("[메모]") ? compute() : []), isOpen: (k) => k === "장보기" } });
+  assert.equal(buttons(s)[0].open, true);
+  s = s.update({ changes: { from: DOC.indexOf("[메모]"), to: DOC.indexOf("[메모]") + 4, insert: "메모" } }).state;
+  assert.equal(buttons(s).length, 0); // the host no longer folds anything
+});
+
+test("folds: a host that throws or returns junk folds nothing", () => {
+  for (const c of [() => { throw new Error("x"); }, () => null, () => "no"]) {
+    const s = createState(DOC, { readOnly: true, folds: { compute: c } });
+    assert.deepEqual(hidden(s), []);
+  }
+  const s = createState(DOC, { readOnly: true, folds: { compute: () => [{ key: "a", label: "x", lines: [[99, 120], [0, -3]], after: 999 }] } });
+  assert.deepEqual(hidden(s), []);       // out-of-range lines are ignored
+  assert.equal(buttons(s).length, 1);    // the button clamps to the last line
+});
+
+test("folds: leaving read-only (the reader starts typing) unfolds at once; returning folds again", async () => {
+  const { Compartment, EditorState } = await import("@codemirror/state");
+  const slots = { preview: new Compartment(), readOnly: new Compartment() };
+  let s = createState(DOC, { readOnly: true, folds: { compute } }, slots);
+  assert.equal(hidden(s).length, 1);
+  s = s.update({ effects: slots.readOnly.reconfigure([]) }).state;
+  assert.deepEqual(hidden(s), []);
+  s = s.update({ effects: slots.readOnly.reconfigure([EditorState.readOnly.of(true)]) }).state;
+  assert.equal(hidden(s).length, 1);
+});

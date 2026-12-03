@@ -26,6 +26,7 @@ const both = (mode) => ({
   [`&${mode} .ef-table-handle > span, &${mode} .ef-open`]: { backgroundColor: C.menuBg[mode], borderColor: C.line[mode], color: C.accent[mode] },
   [`&${mode} .ef-table-menu`]: { backgroundColor: C.menuBg[mode], borderColor: C.line[mode] },
   [`&${mode} .ef-table-menu button:not(:disabled):hover`]: { backgroundColor: C.chipBg[mode] },
+  [`&${mode} .ef-fold-btn, &${mode} .ef-fold-line`]: { color: C.muted[mode] },
 });
 
 export const editFrameTheme = EditorView.baseTheme({
@@ -68,6 +69,13 @@ export const editFrameTheme = EditorView.baseTheme({
   ".ef-editing .ef-cell-view": { display: "none" },
   ".ef-editing .ef-cell-input": { display: "block" },
   ".ef-editing": { boxShadow: "inset 0 0 0 2px var(--ef-accent, #2f5f8a)" },
+  // Line folds (core/folds.js): one text button, no box. The chevron is drawn with borders, not a glyph.
+  ".ef-fold": { padding: ".15em 0" },
+  ".ef-fold-btn": { display: "inline-flex", alignItems: "center", gap: ".45em", minHeight: "2em", padding: "0", border: "0", background: "transparent", font: "inherit", fontSize: ".87em", textAlign: "left", cursor: "pointer", touchAction: "manipulation" },
+  ".ef-fold-chev": { display: "inline-block", width: ".42em", height: ".42em", borderRight: "1.6px solid", borderBottom: "1.6px solid", transform: "rotate(-45deg)", transition: "transform 170ms", margin: "0 .15em 0 .05em" },
+  ".ef-fold-btn[aria-expanded=true] .ef-fold-chev": { transform: "rotate(45deg)" },
+  ".ef-fold-detail": { fontSize: ".9em" },
+  ".ef-fold-line": { fontSize: ".87em" },
   ...both("light"),
   ...both("dark"),
 });

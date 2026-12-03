@@ -22,6 +22,7 @@ import { preview, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo
 import { editKeys, taskShorthandHandler } from "./core/keys.js";
 import { pasteTables, releaseTable } from "./core/table.js";
 import { editFrameTheme } from "./core/theme.js";
+import { lineFolds } from "./core/folds.js";
 
 export { worknotePreset } from "./presets/worknote.js";
 export { toggleTaskAt, EditorView, EditorState };
@@ -40,7 +41,7 @@ function lineSeparatorFor(doc) {
 /**
  * Build an EditorState with every EditFrame extension.
  * @param {string} doc
- * @param {object} [options] same as createEditor (presets, onLinkClick, openButton, readOnly, raw, ariaLabel, extensions, onChange)
+ * @param {object} [options] same as createEditor (presets, onLinkClick, openButton, readOnly, raw, ariaLabel, folds, extensions, onChange)
  */
 export function createState(doc, options = {}, slots = { preview: new Compartment(), readOnly: new Compartment() }) {
   const text = String(doc ?? "");
@@ -64,6 +65,7 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       slots.preview.of(options.raw ? [] : LIVE),
       slots.readOnly.of(readOnlyExt(!!options.readOnly)),
       ...presets.flatMap((p) => p.extensions || []),
+      ...(options.folds && typeof options.folds.compute === "function" ? [lineFolds(options.folds)] : []),
       ...(options.extensions || []),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && options.onChange) options.onChange(u.state.sliceDoc(), { composing: u.view.composing });
@@ -92,6 +94,10 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
  * @param {boolean}  [options.openButton]    show a small 「열기 ↗」 button next to the link or note chip the
  *        caret is in (never while typing or composing). Default: on for touch screens (pointer: coarse).
  * @param {string}   [options.ariaLabel="본문"]
+ * @param {{ compute: (text: string) => { key: string, label: string, detail?: string, lines: number[][], after: number }[],
+ *           isOpen?: (key: string) => boolean, onToggle?: (key: string, open: boolean) => void }} [options.folds]
+ *        line folds drawn only while read-only (see core/folds.js). The host decides what to fold: `lines` are
+ *        1-based inclusive ranges to hide, `after` is the line the fold button follows. Editing shows every line.
  * @param {object[]} [options.extensions=[]] extra CodeMirror extensions (build them with the re-exported
  *        EditorView / EditorState)
  * @returns {{ view: EditorView, getDoc(): string, setDoc(text: string): void, setRaw(on: boolean): void,

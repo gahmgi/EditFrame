@@ -15,6 +15,10 @@ const optionSets = [
   { name: "worknote", options: { presets: [worknotePreset()] } },
   { name: "openButton", options: { presets: [worknotePreset()], openButton: true } },
   { name: "readOnly", options: { presets: [worknotePreset()], readOnly: true } },
+  // Folds hide every other line while read-only: drawing them must not change a byte either.
+  { name: "readOnly+folds", options: { presets: [worknotePreset()], readOnly: true, folds: {
+    compute: (t) => [{ key: "k", label: "접힌 줄", lines: t.split("\n").map((_, i) => [i + 1, i + 1]).filter((_, i) => i % 2), after: 1 }],
+  } } },
   { name: "raw", options: { raw: true } },
 ];
 
