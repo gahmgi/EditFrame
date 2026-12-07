@@ -75,3 +75,33 @@ test("folds: leaving read-only (the reader starts typing) unfolds at once; retur
   s = s.update({ effects: slots.readOnly.reconfigure([EditorState.readOnly.of(true)]) }).state;
   assert.equal(hidden(s).length, 1);
 });
+
+// whileEditing: folds drawn while editable, hidden text guarded.
+test("folds whileEditing: hidden while editable, user delete over hidden text is dropped and the group opens", () => {
+  let s = createState(DOC, { readOnly: false, folds: { compute, whileEditing: true } });
+  assert.deepEqual(hidden(s), ["- 09:10 [메모] 자동 기록\n  이어진 줄"]);
+  // select all + delete (user event)
+  s = s.update({ changes: { from: 0, to: s.doc.length }, userEvent: "delete.selection" }).state;
+  assert.equal(s.sliceDoc(), DOC);
+  assert.deepEqual(hidden(s), []);
+  assert.equal(buttons(s)[0].open, true);
+});
+
+test("folds whileEditing: joining a visible line into hidden text is dropped (Delete at line end before, Backspace at line start after)", () => {
+  const s0 = createState(DOC, { readOnly: false, folds: { compute, whileEditing: true } });
+  const l2 = s0.doc.line(2), l5 = s0.doc.line(5);
+  const a = s0.update({ changes: { from: l2.to, to: l2.to + 1 }, userEvent: "delete.forward" }).state;
+  assert.equal(a.sliceDoc(), DOC);
+  const b = s0.update({ changes: { from: l5.from - 1, to: l5.from }, userEvent: "delete.backward" }).state;
+  assert.equal(b.sliceDoc(), DOC);
+});
+
+test("folds whileEditing: typing on visible lines, host changes and undo pass through", () => {
+  const s0 = createState(DOC, { readOnly: false, folds: { compute, whileEditing: true } });
+  const l5 = s0.doc.line(5);
+  const t = s0.update({ changes: { from: l5.to, insert: "!" }, userEvent: "input.type" }).state;
+  assert.ok(t.sliceDoc().includes("09:20 빵!"));
+  assert.deepEqual(hidden(t), ["- 09:10 [메모] 자동 기록\n  이어진 줄"]);
+  const h = s0.update({ changes: { from: 0, to: s0.doc.length, insert: "## 새 글" } }).state; // no userEvent = host
+  assert.equal(h.sliceDoc(), "## 새 글");
+});

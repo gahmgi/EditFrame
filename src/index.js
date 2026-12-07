@@ -95,9 +95,10 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
  *        caret is in (never while typing or composing). Default: on for touch screens (pointer: coarse).
  * @param {string}   [options.ariaLabel="본문"]
  * @param {{ compute: (text: string) => { key: string, label: string, detail?: string, lines: number[][], after: number }[],
- *           isOpen?: (key: string) => boolean, onToggle?: (key: string, open: boolean) => void }} [options.folds]
- *        line folds drawn only while read-only (see core/folds.js). The host decides what to fold: `lines` are
- *        1-based inclusive ranges to hide, `after` is the line the fold button follows. Editing shows every line.
+ *           isOpen?: (key: string) => boolean, onToggle?: (key: string, open: boolean) => void, whileEditing?: boolean }} [options.folds]
+ *        line folds (see core/folds.js). The host decides what to fold: `lines` are 1-based inclusive ranges to
+ *        hide, `after` is the line the fold button follows. Drawn only while read-only unless `whileEditing`:
+ *        then closed ranges are skipped by the caret and a user edit touching them opens the group instead.
  * @param {object[]} [options.extensions=[]] extra CodeMirror extensions (build them with the re-exported
  *        EditorView / EditorState)
  * @returns {{ view: EditorView, getDoc(): string, setDoc(text: string): void, setRaw(on: boolean): void,

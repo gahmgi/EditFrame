@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - 2026-12-07
+
+- Line folds `whileEditing: true`: folds are drawn while editable too. Closed ranges are atomic for the caret
+  (arrow keys skip them), and a user change that touches hidden text (select all + delete, Backspace/Delete at the
+  edge, paste over it) is not applied: the touched group opens instead, so nothing hidden is deleted or typed into
+  unseen. Undo/redo and host changes (no user event) pass through. Default stays read-only-only.
+  First use: About Log PC daily, where the editor opens editable (UX case 2026-12-04, option A1).
+
 ## Unreleased - 2026-12-04
 
 - Line folds (`options.folds`, `src/core/folds.js`). The host decides which lines to fold and EditFrame draws them:

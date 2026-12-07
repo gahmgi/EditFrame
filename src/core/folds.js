@@ -5,13 +5,19 @@
 // A closed group hides its lines and shows one block button after line `after`; an open group shows the
 // lines with the class `ef-fold-line` (hosts dim them) and the same button.
 //
-// Folds exist only while read-only. In editing mode every line is visible, so a selection can never span
+// With `whileEditing: true` (2026-12-07, About Log PC daily) folds are drawn while editable too.
+// Closed ranges are atomic for the cursor, and a user change that touches hidden text is not applied: the
+// touched group opens instead, so nothing hidden is ever deleted or typed into unseen. Undo/redo and host
+// (programmatic) changes pass through.
+//
+// Without whileEditing, folds exist only while read-only. In editing mode every line is visible, so a selection can never span
 // hidden text and delete it unseen. The document text is never changed.
 
-import { StateField, StateEffect } from "@codemirror/state";
+import { StateField, StateEffect, EditorState, RangeSet, Transaction } from "@codemirror/state";
 import { EditorView, Decoration, WidgetType } from "@codemirror/view";
 
 export const toggleFold = StateEffect.define(); // value: group key
+export const openFolds = StateEffect.define(); // value: group keys opened because an edit touched them (not persisted)
 
 class FoldWidget extends WidgetType {
   constructor(group, open) { super(); this.group = group; this.open = open; }
@@ -36,6 +42,7 @@ class FoldWidget extends WidgetType {
       b.append(d);
     }
     const key = this.group.key;
+    b.addEventListener("mousedown", (e) => e.preventDefault()); // keep the caret where it is
     b.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
       view.dispatch({ effects: toggleFold.of(key) });
@@ -50,12 +57,25 @@ function safeGroups(compute, text) {
   try { const g = compute(text); return Array.isArray(g) ? g : []; } catch { return []; }
 }
 
-function build(state, groups, open) {
-  if (!state.readOnly || !groups.length) return Decoration.none;
+// Closed hidden ranges as document offsets: [{ key, from, to }]
+function hiddenRanges(state, groups, open) {
+  const n = state.doc.lines, out = [];
+  for (const g of groups) {
+    if (open.has(g.key)) continue;
+    for (const [a0, b0] of g.lines || []) {
+      const a = Math.max(1, a0 | 0), b = Math.min(n, b0 | 0);
+      if (a > b) continue;
+      out.push({ key: g.key, from: state.doc.line(a).from, to: state.doc.line(b).to });
+    }
+  }
+  return out;
+}
+
+function build(state, groups, open, active) {
+  if (!active || !groups.length) return Decoration.none;
   const n = state.doc.lines;
   const out = [];
   for (const g of groups) {
-    const after = Math.min(Math.max(1, g.after | 0), n);
     const isOpen = open.has(g.key);
     for (const [a0, b0] of g.lines || []) {
       const a = Math.max(1, a0 | 0), b = Math.min(n, b0 | 0);
@@ -66,51 +86,85 @@ function build(state, groups, open) {
         out.push(Decoration.replace({ block: true }).range(state.doc.line(a).from, state.doc.line(b).to));
       }
     }
+    const after = Math.min(Math.max(1, g.after | 0), n);
     out.push(Decoration.widget({ widget: new FoldWidget(g, isOpen), block: true, side: 1 }).range(state.doc.line(after).to));
   }
   return Decoration.set(out, true);
 }
 
 /**
- * @param {{ compute: (text: string) => object[], isOpen?: (key: string) => boolean, onToggle?: (key: string, open: boolean) => void }} spec
+ * @param {{ compute: (text: string) => object[], isOpen?: (key: string) => boolean, onToggle?: (key: string, open: boolean) => void, whileEditing?: boolean }} spec
  */
 export function lineFolds(spec) {
   const compute = spec.compute;
   const isOpen = spec.isOpen || (() => false);
   const onToggle = spec.onToggle || (() => {});
+  const editing = !!spec.whileEditing;
+  const on = (state) => editing || state.readOnly;
+  const make = (state, groups, open) => {
+    const active = on(state);
+    return { groups, open, deco: build(state, groups, open, active), hidden: active ? hiddenRanges(state, groups, open) : [] };
+  };
   const field = StateField.define({
     create(state) {
-      const groups = state.readOnly ? safeGroups(compute, state.sliceDoc()) : [];
+      const groups = on(state) ? safeGroups(compute, state.sliceDoc()) : [];
       const open = new Set(groups.filter((g) => isOpen(g.key)).map((g) => g.key));
-      return { groups, open, deco: build(state, groups, open) };
+      return make(state, groups, open);
     },
     update(v, tr) {
       let { groups, open } = v;
       let dirty = false;
       const roChanged = tr.startState.readOnly !== tr.state.readOnly;
       if (tr.docChanged || roChanged) {
-        groups = tr.state.readOnly ? safeGroups(compute, tr.state.sliceDoc()) : [];
-        if (roChanged && tr.state.readOnly) open = new Set(groups.filter((g) => isOpen(g.key)).map((g) => g.key));
+        groups = on(tr.state) ? safeGroups(compute, tr.state.sliceDoc()) : [];
+        if (roChanged && tr.state.readOnly && !editing) open = new Set(groups.filter((g) => isOpen(g.key)).map((g) => g.key));
         dirty = true;
       }
       for (const e of tr.effects) {
-        if (!e.is(toggleFold)) continue;
-        open = new Set(open);
-        const on = !open.has(e.value);
-        if (on) open.add(e.value); else open.delete(e.value);
-        onToggle(e.value, on);
-        dirty = true;
+        if (e.is(toggleFold)) {
+          open = new Set(open);
+          const now = !open.has(e.value);
+          if (now) open.add(e.value); else open.delete(e.value);
+          onToggle(e.value, now);
+          dirty = true;
+        } else if (e.is(openFolds)) {
+          open = new Set([...open, ...e.value]);
+          dirty = true;
+        }
       }
-      return dirty ? { groups, open, deco: build(tr.state, groups, open) } : v;
+      return dirty ? make(tr.state, groups, open) : v;
     },
-    provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
+    provide: (f) => [
+      EditorView.decorations.from(f, (v) => v.deco),
+      EditorView.atomicRanges.of((view) => {
+        const v = view.state.field(f, false);
+        if (!v || !v.hidden.length) return RangeSet.empty;
+        return Decoration.set(v.hidden.map((r) => Decoration.mark({}).range(r.from, r.to)), true);
+      }),
+    ],
   });
-  return field;
+  if (!editing) return field;
+  // A user change touching hidden text is dropped; the groups it touched open so the person sees what they would change.
+  const guard = EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || tr.isUserEvent("undo") || tr.isUserEvent("redo")) return tr;
+    if (!tr.annotation(Transaction.userEvent)) return tr;
+    const v = tr.startState.field(field, false);
+    if (!v || !v.hidden.length) return tr;
+    const hit = new Set();
+    tr.changes.iterChangedRanges((fA, tA) => {
+      for (const r of v.hidden) {
+        const touches = fA < tA ? fA <= r.to && tA >= r.from : fA >= r.from && fA <= r.to;
+        if (touches) hit.add(r.key);
+      }
+    });
+    if (!hit.size) return tr;
+    return { effects: openFolds.of([...hit]), selection: tr.startState.selection };
+  });
+  return [field, guard];
 }
 
-// For tests and hosts: the groups and open keys currently drawn (empty while editable).
+// For tests and hosts: the groups and open keys currently drawn (empty while folds are inactive).
 export function foldsOf(state, field) {
-  const v = state.field(field, false);
+  const v = state.field(Array.isArray(field) ? field[0] : field, false);
   return v ? { groups: v.groups, open: [...v.open] } : { groups: [], open: [] };
 }
-
