@@ -146,3 +146,12 @@ test("folds: refreshFolds re-runs compute without a document change and keeps th
   assert.deepEqual(hidden(s), ["- 09:20 빵"]);
   assert.equal(s.sliceDoc(), DOC);
 });
+
+test("folds: compute receives the transaction, so a host can map a tracked range and see the new selection", () => {
+  const seen = [];
+  const c = (text, tr) => { seen.push(tr ? { changed: tr.docChanged, mapped: tr.changes.mapPos(3), head: tr.newSelection.main.head } : null); return []; };
+  let s = createState(DOC, { readOnly: false, folds: { compute: c, whileEditing: true } });
+  s = s.update({ changes: { from: 0, insert: "ab" }, selection: { anchor: 2 } }).state;
+  assert.equal(seen[0], null, "state creation has no transaction");
+  assert.deepEqual(seen[1], { changed: true, mapped: 5, head: 2 });
+});

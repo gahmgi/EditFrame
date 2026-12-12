@@ -95,7 +95,7 @@ editor.destroy();
 | `toggleTaskAt(state, pos)` | 그 줄의 체크박스 한 글자를 바꾸는 트랜잭션 스펙 |
 | `EditorView`, `EditorState` | 번들에 든 CodeMirror. `extensions` 를 만들 때 이것을 쓴다(사본이 둘이면 깨진다) |
 | `Decoration`, `ViewPlugin` | 번들에 든 CodeMirror. 앱이 `extensions` 로 화면에만 그리는 줄 장식(예: 구역 상자)을 만들 때 쓴다. 원문은 바뀌지 않는다 |
-| `refreshFolds`, `openFolds` | 접기 효과. `refreshFolds` 를 보내면 글자 변경 없이 `folds.compute` 를 다시 부른다. `openFolds` 는 쓰는 중 접기(`whileEditing`)가 숨은 줄에 닿은 변경을 막고 그 묶음을 펼칠 때 붙는 효과다(값: 펼친 key). 접기 묶음에 `button: false` 를 주면 단추 없이 줄만 숨긴다 |
+| `refreshFolds`, `openFolds` | 접기 효과. `refreshFolds` 를 보내면 글자 변경 없이 `folds.compute` 를 다시 부른다. `openFolds` 는 쓰는 중 접기(`whileEditing`)가 숨은 줄에 닿은 변경을 막고 그 묶음을 펼칠 때 붙는 효과다(값: 펼친 key). 접기 묶음에 `button: false` 를 주면 단추 없이 줄만 숨긴다. `folds.compute(text, tr)` 의 둘째 값은 적용 중인 트랜잭션이다(상태를 처음 만들 때는 없음) |
 | `VERSION` | 버전 문자열 |
 
 링크는 Ctrl/⌘+클릭(읽기 전용이면 그냥 클릭)으로 엽니다. 그냥 누르면 커서가 놓여 바로 고칠 수 있습니다.

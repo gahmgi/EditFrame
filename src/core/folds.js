@@ -56,8 +56,10 @@ class FoldWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-function safeGroups(compute, text) {
-  try { const g = compute(text); return Array.isArray(g) ? g : []; } catch { return []; }
+// compute(text, tr): tr is the transaction being applied (undefined when a state is created), so a host that
+// tracks a range by position can map it with tr.changes and see the new selection (tr.newSelection).
+function safeGroups(compute, text, tr) {
+  try { const g = compute(text, tr); return Array.isArray(g) ? g : []; } catch { return []; }
 }
 
 // Closed hidden ranges as document offsets: [{ key, from, to }]
@@ -141,7 +143,7 @@ export function lineFolds(spec) {
       const roChanged = tr.startState.readOnly !== tr.state.readOnly;
       const refresh = tr.effects.some((e) => e.is(refreshFolds));
       if (tr.docChanged || roChanged || refresh) {
-        groups = on(tr.state) ? safeGroups(compute, tr.state.sliceDoc()) : [];
+        groups = on(tr.state) ? safeGroups(compute, tr.state.sliceDoc(), tr) : [];
         if (roChanged && tr.state.readOnly && !editing) open = new Set(groups.filter((g) => isOpen(g.key)).map((g) => g.key));
         dirty = true;
       }
