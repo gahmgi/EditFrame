@@ -8,6 +8,7 @@
   notice it. First use: About Log daily, where one editor moves between section boxes and shows one section.
 - `folds.compute(text, tr)` also receives the transaction being applied (undefined when a state is created), so a
   host that tracks the shown range by position maps it with `tr.changes` and can keep the new caret line visible.
+- Fix: hiding a single empty line (an empty range) no longer throws in the caret skip (`atomicRanges`) - arrow keys kept working.
 - `dist/editframe.mjs` 311.4 KB raw / 102.2 KB gzip.
 
 ## Unreleased - 2026-12-12

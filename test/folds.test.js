@@ -155,3 +155,13 @@ test("folds: compute receives the transaction, so a host can map a tracked range
   assert.equal(seen[0], null, "state creation has no transaction");
   assert.deepEqual(seen[1], { changed: true, mapped: 5, head: 2 });
 });
+
+test("folds whileEditing: hiding a single empty line does not break caret movement (no empty atomic range)", async () => {
+  const doc = "## a\n- x\n";
+  const c = () => [{ key: "k", label: "", lines: [[3, 3]], after: 2, button: false }];
+  const s = createState(doc, { readOnly: false, folds: { compute: c, whileEditing: true } });
+  for (const f of s.facet(EditorView.atomicRanges)) {
+    const set = f({ state: s });
+    assert.doesNotThrow(() => set.between(0, s.doc.length, () => {}));
+  }
+});

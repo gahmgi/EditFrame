@@ -166,7 +166,9 @@ export function lineFolds(spec) {
       EditorView.atomicRanges.of((view) => {
         const v = view.state.field(f, false);
         if (!v || !v.hidden.length) return RangeSet.empty;
-        return Decoration.set(v.hidden.map((r) => Decoration.mark({}).range(r.from, r.to)), true);
+        // A hidden single empty line is an empty range: nothing to skip, and an empty mark throws.
+        const ranges = v.hidden.filter((r) => r.from < r.to);
+        return ranges.length ? Decoration.set(ranges.map((r) => Decoration.mark({}).range(r.from, r.to)), true) : RangeSet.empty;
       }),
     ],
   });
