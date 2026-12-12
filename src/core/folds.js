@@ -3,7 +3,7 @@
 // The host decides WHAT to fold; EditFrame only draws it. `options.folds.compute(text)` returns groups:
 //   { key, label, detail?, lines: [[fromLine, toLine], …] (1-based, inclusive), after: lineNumber }
 // A closed group hides its lines and shows one block button after line `after`; an open group shows the
-// lines with the class `ef-fold-line` (hosts dim them) and the same button.
+// lines with the class `ef-fold-line` (hosts dim them) and the same button above its first line.
 //
 // With `whileEditing: true` (2026-12-07, About Log PC daily) folds are drawn while editable too.
 // Closed ranges are atomic for the cursor, and a user change that touches hidden text is not applied: the
@@ -71,6 +71,16 @@ function hiddenRanges(state, groups, open) {
   return out;
 }
 
+// The smallest valid folded line of a group, or 0 when none is in range.
+function firstLine(g, n) {
+  let first = 0;
+  for (const [a0, b0] of g.lines || []) {
+    const a = Math.max(1, a0 | 0), b = Math.min(n, b0 | 0);
+    if (a <= b && (!first || a < first)) first = a;
+  }
+  return first;
+}
+
 function build(state, groups, open, active) {
   if (!active || !groups.length) return Decoration.none;
   const n = state.doc.lines;
@@ -86,8 +96,15 @@ function build(state, groups, open, active) {
         out.push(Decoration.replace({ block: true }).range(state.doc.line(a).from, state.doc.line(b).to));
       }
     }
-    const after = Math.min(Math.max(1, g.after | 0), n);
-    out.push(Decoration.widget({ widget: new FoldWidget(g, isOpen), block: true, side: 1 }).range(state.doc.line(after).to));
+    // Closed: the button sits after line `after`. Open: it moves above the first shown line, so the person
+    // closes the group from its top instead of scrolling to its end (2026-12-12, About Log daily).
+    const first = isOpen ? firstLine(g, n) : 0;
+    if (first) {
+      out.push(Decoration.widget({ widget: new FoldWidget(g, isOpen), block: true, side: -1 }).range(state.doc.line(first).from));
+    } else {
+      const after = Math.min(Math.max(1, g.after | 0), n);
+      out.push(Decoration.widget({ widget: new FoldWidget(g, isOpen), block: true, side: 1 }).range(state.doc.line(after).to));
+    }
   }
   return Decoration.set(out, true);
 }

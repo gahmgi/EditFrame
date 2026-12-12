@@ -48,6 +48,21 @@ test("folds: toggling opens in place (dimmed lines), reports to the host, and cl
   assert.deepEqual(seen, [["장보기", true], ["장보기", false]]);
 });
 
+test("folds: the button sits after line `after` while closed and above the first folded line while open", () => {
+  const at = (s) => decos(s).find((d) => d.spec.widget?.group);
+  let s = createState(DOC, { readOnly: true, folds: { compute } });
+  assert.equal(at(s).from, s.doc.line(5).to);
+  assert.equal(at(s).spec.side, 1);
+  s = s.update({ effects: toggleFold.of("장보기") }).state;
+  assert.equal(at(s).from, s.doc.line(3).from);
+  assert.equal(at(s).spec.side, -1);
+  // several ranges: the earliest one, whatever their order
+  const two = () => [{ key: "장보기", label: "x", lines: [[5, 5], [3, 4]], after: 5 }];
+  s = createState(DOC, { readOnly: true, folds: { compute: two, isOpen: () => true } });
+  assert.equal(at(s).from, s.doc.line(3).from);
+  assert.equal(s.sliceDoc(), DOC);
+});
+
 test("folds: isOpen restores the host's remembered state; a doc change keeps it and recomputes lines", () => {
   let s = createState(DOC, { readOnly: true, folds: { compute: (t) => (t.includes("[메모]") ? compute() : []), isOpen: (k) => k === "장보기" } });
   assert.equal(buttons(s)[0].open, true);

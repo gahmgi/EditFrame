@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - 2026-12-12
+
+- Line folds: an open group's button moves above its first folded line, so the reader closes the group from its
+  top instead of scrolling to its end. Closed, the button stays after line `after`. First use: About Log daily
+  AI log folds.
+
 ## Unreleased - 2026-12-07
 
 - Line folds `whileEditing: true`: folds are drawn while editable too. Closed ranges are atomic for the caret
