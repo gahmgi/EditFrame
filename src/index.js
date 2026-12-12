@@ -15,7 +15,7 @@
 // state.sliceDoc(), which keep the document's own line separator).
 
 import { EditorState, EditorSelection, Compartment } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView, keymap, Decoration, ViewPlugin } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { efConfig, coarsePointer } from "./core/config.js";
 import { preview, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo } from "./core/preview.js";
@@ -26,6 +26,9 @@ import { lineFolds } from "./core/folds.js";
 
 export { worknotePreset } from "./presets/worknote.js";
 export { toggleTaskAt, EditorView, EditorState };
+// Decoration · ViewPlugin: hosts that draw view-only line styling (e.g. section boxes) through `extensions`.
+// Decorations never touch the document text.
+export { Decoration, ViewPlugin };
 export const VERSION = "0.1.0";
 
 // Live preview pieces: decorations + IME guard + checkbox/link clicks + base theme.

@@ -2,6 +2,8 @@
 
 ## Unreleased - 2026-12-12
 
+- Exports `Decoration` and `ViewPlugin` from the bundled CodeMirror, so a host can draw view-only line styling
+  through `extensions` (decorations never touch the text). First use: About Log daily section boxes.
 - Line folds: an open group's button moves above its first folded line, so the reader closes the group from its
   top instead of scrolling to its end. Closed, the button stays after line `after`. First use: About Log daily
   AI log folds.

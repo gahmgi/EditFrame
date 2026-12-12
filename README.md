@@ -94,6 +94,7 @@ editor.destroy();
 | `worknotePreset(options)` | WorkNote 전용 문법 프리셋 |
 | `toggleTaskAt(state, pos)` | 그 줄의 체크박스 한 글자를 바꾸는 트랜잭션 스펙 |
 | `EditorView`, `EditorState` | 번들에 든 CodeMirror. `extensions` 를 만들 때 이것을 쓴다(사본이 둘이면 깨진다) |
+| `Decoration`, `ViewPlugin` | 번들에 든 CodeMirror. 앱이 `extensions` 로 화면에만 그리는 줄 장식(예: 구역 상자)을 만들 때 쓴다. 원문은 바뀌지 않는다 |
 | `VERSION` | 버전 문자열 |
 
 링크는 Ctrl/⌘+클릭(읽기 전용이면 그냥 클릭)으로 엽니다. 그냥 누르면 커서가 놓여 바로 고칠 수 있습니다.
@@ -116,7 +117,7 @@ const myPreset = {
 
 ## 크기
 
-`dist/editframe.mjs`: **311.2 KB**(압축 전) / **102.1 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
+`dist/editframe.mjs`: **311.3 KB**(압축 전) / **102.1 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
 
 ## 개발
 
