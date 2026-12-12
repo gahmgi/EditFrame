@@ -18,6 +18,9 @@ import { EditorView, Decoration, WidgetType } from "@codemirror/view";
 
 export const toggleFold = StateEffect.define(); // value: group key
 export const openFolds = StateEffect.define(); // value: group keys opened because an edit touched them (not persisted)
+// Host asks for compute() to run again without a document change (its fold choice changed, e.g. which
+// section an editor shows). Value ignored. Open keys are kept; a host that wants a fresh group uses a new key.
+export const refreshFolds = StateEffect.define();
 
 class FoldWidget extends WidgetType {
   constructor(group, open) { super(); this.group = group; this.open = open; }
@@ -96,6 +99,9 @@ function build(state, groups, open, active) {
         out.push(Decoration.replace({ block: true }).range(state.doc.line(a).from, state.doc.line(b).to));
       }
     }
+    // `button: false` (2026-12-13): the host hides lines without a fold button - it shows and hides them itself
+    // (About Log daily: the editor shows one section and the host moves it between section boxes).
+    if (g.button === false) continue;
     // Closed: the button sits after line `after`. Open: it moves above the first shown line, so the person
     // closes the group from its top instead of scrolling to its end (2026-12-12, About Log daily).
     const first = isOpen ? firstLine(g, n) : 0;
@@ -110,6 +116,7 @@ function build(state, groups, open, active) {
 }
 
 /**
+ * Groups may carry `button: false`: their lines hide (and are guarded) like any closed group, but no button is drawn.
  * @param {{ compute: (text: string) => object[], isOpen?: (key: string) => boolean, onToggle?: (key: string, open: boolean) => void, whileEditing?: boolean }} spec
  */
 export function lineFolds(spec) {
@@ -132,7 +139,8 @@ export function lineFolds(spec) {
       let { groups, open } = v;
       let dirty = false;
       const roChanged = tr.startState.readOnly !== tr.state.readOnly;
-      if (tr.docChanged || roChanged) {
+      const refresh = tr.effects.some((e) => e.is(refreshFolds));
+      if (tr.docChanged || roChanged || refresh) {
         groups = on(tr.state) ? safeGroups(compute, tr.state.sliceDoc()) : [];
         if (roChanged && tr.state.readOnly && !editing) open = new Set(groups.filter((g) => isOpen(g.key)).map((g) => g.key));
         dirty = true;

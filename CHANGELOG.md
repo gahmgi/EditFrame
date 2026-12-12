@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - 2026-12-13
+
+- Line folds for hosts that show part of a document: a group with `button: false` hides (and guards) its lines
+  without a fold button; the new `refreshFolds` effect re-runs `folds.compute` without a text change; `openFolds`
+  (the effect the `whileEditing` guard adds when it opens hidden text) is exported so a host's update listener can
+  notice it. First use: About Log daily, where one editor moves between section boxes and shows one section.
+- `dist/editframe.mjs` 311.4 KB raw / 102.2 KB gzip.
+
 ## Unreleased - 2026-12-12
 
 - Exports `Decoration` and `ViewPlugin` from the bundled CodeMirror, so a host can draw view-only line styling

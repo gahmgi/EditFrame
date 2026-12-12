@@ -120,3 +120,29 @@ test("folds whileEditing: typing on visible lines, host changes and undo pass th
   const h = s0.update({ changes: { from: 0, to: s0.doc.length, insert: "## 새 글" } }).state; // no userEvent = host
   assert.equal(h.sliceDoc(), "## 새 글");
 });
+
+// 2026-12-13: host-driven hiding without a button, refreshed on demand (About Log: one editor shows one section).
+test("folds: a group with button:false hides its lines (and guards them) without drawing a button", async () => {
+  const { openFolds } = await import("../src/core/folds.js");
+  const c = () => [{ key: "out", label: "", lines: [[1, 1], [5, 6]], after: 6, button: false }];
+  let s = createState(DOC, { readOnly: false, folds: { compute: c, whileEditing: true } });
+  assert.deepEqual(hidden(s), ["## 장보기", "- 09:20 빵\n## 다음"]);
+  assert.equal(buttons(s).length, 0);
+  const tr = s.update({ changes: { from: 0, to: s.doc.length }, userEvent: "delete.selection" });
+  assert.equal(tr.state.sliceDoc(), DOC);
+  assert.ok(tr.effects.some((e) => e.is(openFolds) && e.value.includes("out")), "the guard reports the opened key");
+  assert.deepEqual(hidden(tr.state), []);
+});
+
+test("folds: refreshFolds re-runs compute without a document change and keeps the text", async () => {
+  const { refreshFolds } = await import("../src/index.js");
+  let which = 3;
+  const c = () => [{ key: "k" + which, label: "", lines: [[which, which]], after: which, button: false }];
+  let s = createState(DOC, { readOnly: false, folds: { compute: c, whileEditing: true } });
+  assert.deepEqual(hidden(s), ["- 09:10 [메모] 자동 기록"]);
+  which = 5;
+  assert.deepEqual(hidden(s.update({}).state), ["- 09:10 [메모] 자동 기록"]); // nothing asked: unchanged
+  s = s.update({ effects: refreshFolds.of(null) }).state;
+  assert.deepEqual(hidden(s), ["- 09:20 빵"]);
+  assert.equal(s.sliceDoc(), DOC);
+});

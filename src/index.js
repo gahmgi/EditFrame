@@ -7,6 +7,7 @@
 //   worknotePreset(options)       → preset object  WorkNote-only syntax
 //   toggleTaskAt(state, pos)      → transaction spec flipping one checkbox character, or null
 //   VERSION
+//   refreshFolds, openFolds       fold effects: re-run compute / notice a guard opening hidden lines
 //   EditorView, EditorState       re-exported so hosts that pass `extensions` use the CodeMirror copy
 //                                 bundled here (two copies of @codemirror/state break instanceof checks)
 //
@@ -22,13 +23,17 @@ import { preview, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo
 import { editKeys, taskShorthandHandler } from "./core/keys.js";
 import { pasteTables, releaseTable } from "./core/table.js";
 import { editFrameTheme } from "./core/theme.js";
-import { lineFolds } from "./core/folds.js";
+import { lineFolds, refreshFolds, openFolds } from "./core/folds.js";
 
 export { worknotePreset } from "./presets/worknote.js";
 export { toggleTaskAt, EditorView, EditorState };
 // Decoration · ViewPlugin: hosts that draw view-only line styling (e.g. section boxes) through `extensions`.
 // Decorations never touch the document text.
 export { Decoration, ViewPlugin };
+// refreshFolds: dispatch it to make the host's folds.compute run again without a text change.
+// openFolds: the effect a whileEditing guard adds when a user edit touched hidden text (value: the opened keys),
+// so a host can notice from an update listener that its hidden lines came back into view.
+export { refreshFolds, openFolds };
 export const VERSION = "0.1.0";
 
 // Live preview pieces: decorations + IME guard + checkbox/link clicks + base theme.
