@@ -118,7 +118,10 @@ function build(state) {
   // Read-only shows the finished page: nothing is revealed around the caret. A host that switches between
   // reading (read-only) and writing with the same editor otherwise shows raw markers on whatever line the
   // selection happens to sit (the document end on load), and the page would jump when writing starts.
-  const sels = readOnly ? [] : state.selection.ranges.map((r) => ({ from: r.from, to: r.to }));
+  // An editor that lost focus also shows the finished page (focusState below): a host with several editors
+  // (About Log's desk sheet, one per box) otherwise keeps a link raw in the box the writer moved away from.
+  const blurred = state.field(focusState, false) === false;
+  const sels = readOnly || blurred ? [] : state.selection.ranges.map((r) => ({ from: r.from, to: r.to }));
   // 「열기 ↗」 shows only for a bare caret strictly inside a link (not at its edge, where typing continues).
   // build() never runs while frozen (composing / hot), so the button never appears during text entry.
   const caret = !readOnly && state.facet(efConfig).openButton && sels.length === 1 && sels[0].from === sels[0].to ? sels[0].from : -1;
@@ -241,6 +244,15 @@ export const HOT_MS = 400;
 
 // Recompute the decorations deferred while composing or typing.
 export const refresh = StateEffect.define();
+// Focus: null until the first focus change (behaves as before - markers next to the caret are revealed), then
+// true / false as the editor gains or loses focus. Changing it recomputes the decorations, except while composing
+// (the composition ends with the blur and compositionWatch refreshes then).
+export const setFocused = StateEffect.define();
+export const focusState = StateField.define({
+  create: () => null,
+  update(v, tr) { for (const e of tr.effects) if (e.is(setFocused)) v = e.value; return v; },
+  provide: () => EditorView.focusChangeEffect.of((state, focusing) => setFocused.of(focusing)),
+});
 // Composition started (from the DOM event). Some paths deliver composing input without the
 // `input.type.compose` user event; this flag makes the guard independent of that tag.
 const composeStart = StateEffect.define();
@@ -272,6 +284,7 @@ export const preview = StateField.define({
   create(state) { return fresh(state); },
   update(v, tr) {
     if (tr.effects.some((e) => e.is(refresh))) return fresh(tr.state);
+    if (tr.effects.some((e) => e.is(setFocused)) && v.frozen !== "compose") return fresh(tr.state);
     const cell = tr.isUserEvent("input.type.cell"); // table cells are native inputs — not IME-sensitive here
     if (tr.effects.some((e) => e.is(composeStart))) return tr.docChanged ? frozenAs(v, tr, "compose") : { ...v, frozen: "compose" };
     if (tr.isUserEvent("input.type.compose") || (v.frozen === "compose" && tr.docChanged && !cell)) return frozenAs(v, tr, "compose");

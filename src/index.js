@@ -19,7 +19,7 @@ import { EditorState, EditorSelection, Compartment } from "@codemirror/state";
 import { EditorView, keymap, Decoration, ViewPlugin } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { efConfig, coarsePointer } from "./core/config.js";
-import { preview, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo } from "./core/preview.js";
+import { preview, focusState, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo } from "./core/preview.js";
 import { editKeys, taskShorthandHandler } from "./core/keys.js";
 import { pasteTables, releaseTable } from "./core/table.js";
 import { editFrameTheme } from "./core/theme.js";
@@ -37,7 +37,7 @@ export { refreshFolds, openFolds };
 export const VERSION = "0.1.0";
 
 // Live preview pieces: decorations + IME guard + checkbox/link clicks + base theme.
-const LIVE = [preview, compositionWatch, clickHandlers, editFrameTheme];
+const LIVE = [focusState, preview, compositionWatch, clickHandlers, editFrameTheme];
 const readOnlyExt = (on) => (on ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
 
 // CodeMirror splits lines on \r\n, \r and \n and joins with \n unless told otherwise. A document that

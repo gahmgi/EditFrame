@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - 2026-12-15
+
+- An editor that lost focus shows the finished page, like read-only: no raw markers next to the caret. Before,
+  a link pasted right before leaving stayed raw (`[[title|id]]`) because the caret still touched it. Focus is
+  tracked by a state field (`focusState`, `setFocused` effect from `EditorView.focusChangeEffect`); until the
+  first focus change it behaves as before. A focus change recomputes the decorations, except while composing.
+  First use: About Log daily desk sheet, one editor per box.
+- `dist/editframe.mjs` 311.7 KB raw / 102.3 KB gzip. `node scripts/bench.mjs`: recompute median 1.8 ms.
+
 ## Unreleased - 2026-12-13
 
 - Line folds for hosts that show part of a document: a group with `button: false` hides (and guards) its lines

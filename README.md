@@ -11,13 +11,13 @@
 > tables with editable cells and a row/column menu), turns tables pasted from spreadsheets or web pages
 > into GFM, offers a tap-to-open button for links on touch screens, is built around Korean IME safety on
 > iOS Safari and Windows Chrome, and takes product-specific inline syntax through presets. Ships as one ESM file with CodeMirror bundled
-> (`dist/editframe.mjs`, ~311 KB raw / ~102 KB gzip). MIT.
+> (`dist/editframe.mjs`, ~312 KB raw / ~102 KB gzip). MIT.
 
 ## 무엇을 하나
 
 - **원문이 정답** — 고치지 않으면 한 바이트도 바뀌지 않습니다. 체크박스는 한 글자, 표 칸은 그 칸의 글자만 바뀝니다.
 - **기호 숨기기** — 제목 `#`, 굵게 `**`, 기울임, 밑줄 `<u>`, 취소선, 인라인 코드, 체크박스 `- [ ]`, 말머리표, 인용 `>`,
-  가로줄, 링크 `[글](주소)`, 긴 맨 주소(짧게 표시). 커서가 닿은 요소만 원문이 드러납니다.
+  가로줄, 링크 `[글](주소)`, 긴 맨 주소(짧게 표시). 커서가 닿은 요소만 원문이 드러나고, 편집기에서 나가면(포커스를 잃으면) 다시 결과만 보입니다.
 - **표** — GFM 표를 진짜 표로 보여 주고, 칸을 누르면 그 자리에서 고칩니다(Tab·Enter 로 칸 이동, 마지막 칸에서 행 추가).
   칸을 고치는 동안 칸 모서리에 ⋯ 단추 하나가 떠서 줄·열을 넣고 지웁니다(Ctrl/⌘+Enter: 아래에 줄). 줄을 고치면 그 줄만,
   열을 고치면 줄마다 그 칸만 바뀝니다(여백·정렬 `:---:`·`\|` 그대로).
@@ -118,7 +118,7 @@ const myPreset = {
 
 ## 크기
 
-`dist/editframe.mjs`: **311.4 KB**(압축 전) / **102.2 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
+`dist/editframe.mjs`: **311.7 KB**(압축 전) / **102.3 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
 
 ## 개발
 
