@@ -114,14 +114,16 @@ const orderedStyle = (level) => `padding-left:${(level * 1.5).toFixed(2)}em`;
 function build(state) {
   const doc = state.doc;
   const scan = state.facet(efConfig).scan;
+  const blurred = state.field(focusState, false) === false;
   const readOnly = state.readOnly;
   // Read-only shows the finished page: nothing is revealed around the caret. A host that switches between
   // reading (read-only) and writing with the same editor otherwise shows raw markers on whatever line the
   // selection happens to sit (the document end on load), and the page would jump when writing starts.
   // An editor that lost focus also shows the finished page (focusState below): a host with several editors
   // (About Log's desk sheet, one per box) otherwise keeps a link raw in the box the writer moved away from.
-  const blurred = state.field(focusState, false) === false;
-  const sels = readOnly || blurred ? [] : state.selection.ranges.map((r) => ({ from: r.from, to: r.to }));
+  // Keep the `readOnly ? [] : state.selection.ranges.map` shape: About Log's test (editframe-trial) finds the
+  // read-only rule in the bundled file by it.
+  const sels = readOnly ? [] : state.selection.ranges.map((r) => ({ from: r.from, to: r.to })).filter(() => !blurred);
   // 「열기 ↗」 shows only for a bare caret strictly inside a link (not at its edge, where typing continues).
   // build() never runs while frozen (composing / hot), so the button never appears during text entry.
   const caret = !readOnly && state.facet(efConfig).openButton && sels.length === 1 && sels[0].from === sels[0].to ? sels[0].from : -1;
