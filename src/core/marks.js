@@ -54,6 +54,30 @@ export function indentLevel(indent) {
   return Math.floor(cols / 2);
 }
 
+// Nesting depth of list lines, judged from the items above. Counting two columns per level is wrong under an
+// ordered item: its children start three columns in (`1. `), so the third level (6 columns) was drawn as depth 3
+// and the fourth (9) as 4 - the steps on screen were uneven. Feed every line in order; returns the depth of a
+// list item, or null for any other line. An indented item with nothing above it keeps its column-based level.
+export function createListDepth() {
+  let stack = []; // open items, outermost first: { cols, depth }
+  return function depthOf(text, block) {
+    const s = String(text ?? "");
+    if (!s.trim()) return null; // a blank line does not end a list
+    const lead = /^[ \t]*/.exec(s)[0];
+    let cols = 0;
+    for (const ch of lead) cols += ch === "\t" ? 4 - (cols % 4) : 1;
+    if (!block || !["task", "bullet", "ordered"].includes(block.type)) {
+      if (!cols) stack = []; // a paragraph, heading or fence at the margin ends the list
+      return null;
+    }
+    // One extra space is a sibling, not a child (as in markdown). Two under a number are drawn nested, as before.
+    while (stack.length && stack[stack.length - 1].cols > cols - 2) stack.pop();
+    const depth = stack.length ? stack[stack.length - 1].depth + 1 : indentLevel(lead);
+    stack.push({ cols, depth });
+    return depth;
+  };
+}
+
 export function isFence(text) { return FENCE_RE.test(String(text || "")); }
 export function isHr(text) { return HR_RE.test(String(text || "")); }
 

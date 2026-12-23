@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased - 2026-12-23
+
+- The hidden marker of a task or bullet is one unit for the caret. Before, one ← on an empty `- [ ] ` put the
+  caret between `]` and the space, and typing there made `- [ ]text` - a bullet, not a task. The marker is now
+  in `atomicRanges`; ← from the first content letter goes to the line above (it stays put under a heading or on
+  the first line), Home goes to the first content letter, and a bare caret the user moves onto the marker lands
+  after it. The hidden indentation of an ordered item works the same way. Backspace still removes the marker (with
+  Shift or Ctrl too); before a nested number it moves the item out one level. Fenced code and raw mode are unchanged.
+- New export `caretStop(state, pos)`: where a caret meant for `pos` should rest, for hosts that place it themselves.
+- List depth follows nesting instead of counting two columns per level. Ordered items nest three columns in, so
+  the third level was drawn one step too deep. The typed spaces before a number are hidden like those of the
+  other lists - the padding alone draws the indent, one equal step per level.
+
 ## Unreleased - 2026-12-15
 
 - An editor that lost focus shows the finished page, like read-only: no raw markers next to the caret. Before,

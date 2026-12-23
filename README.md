@@ -11,7 +11,7 @@
 > tables with editable cells and a row/column menu), turns tables pasted from spreadsheets or web pages
 > into GFM, offers a tap-to-open button for links on touch screens, is built around Korean IME safety on
 > iOS Safari and Windows Chrome, and takes product-specific inline syntax through presets. Ships as one ESM file with CodeMirror bundled
-> (`dist/editframe.mjs`, ~312 KB raw / ~102 KB gzip). MIT.
+> (`dist/editframe.mjs`, ~314 KB raw / ~103 KB gzip). MIT.
 
 ## 무엇을 하나
 

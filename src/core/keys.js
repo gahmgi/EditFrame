@@ -1,11 +1,11 @@
 // Keyboard behaviour that makes hidden markers usable.
 
-import { Prec, EditorSelection } from "@codemirror/state";
+import { Prec, EditorSelection, EditorState } from "@codemirror/state";
 import { keymap, EditorView } from "@codemirror/view";
 import { continueList, scanBlock, taskShorthand, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges } from "./marks.js";
 import { toggleBoldSelection, toggleStrikeSelection, toggleUnderlineSelection } from "./format.js";
-import { backspaceAfterTable, withLineBreaks } from "./table.js";
-import { tablesOf } from "./preview.js";
+import { backspaceAfterTable, withLineBreaks, inFence } from "./table.js";
+import { tablesOf, preview, refresh } from "./preview.js";
 
 export const INDENT_UNIT = "  ";
 
@@ -84,7 +84,8 @@ export function shiftLines(view, dir) {
   return true;
 }
 
-// An empty sub-item moves out one level and keeps its marker (Enter and Backspace both do this).
+// Move an item out one level and keep its marker (Enter and Backspace on an empty sub-item, Backspace before a
+// nested number).
 function outdentEmptyItem(view, line) {
   const step = itemShift(view.state, line.number, -1);
   if (!step || !step.changes.length) return false;
@@ -155,6 +156,8 @@ export function backspaceMarker(view) {
   if (!r.empty || state.selection.ranges.length > 1) return false;
   const line = state.doc.lineAt(r.head);
   const b = scanBlock(line.text);
+  // Right before the number of a nested ordered item only its (hidden) indentation is left of the caret.
+  if (b?.type === "ordered" && b.from > 0 && r.head === line.from + b.from) return outdentEmptyItem(view, line);
   if (!b || r.head !== line.from + b.to || b.to <= b.from) return false;
   // On an empty sub-item, removing the marker would leave the indentation behind: the screen shows a plain
   // line while the text still belongs to the item above. Step out one level instead.
@@ -186,10 +189,81 @@ export function taskShorthandInput(view, from, to, text) {
 }
 export const taskShorthandHandler = EditorView.inputHandler.of(taskShorthandInput);
 
+// List lines: the hidden part at the line start is one unit (preview.js atomicRanges) - indentation and marker of
+// a task or bullet, the indentation of an ordered item (its number is visible text). Its left edge is the line
+// start, where typing would put text before the marker (`text- [ ] `), so ← and Home do not stop there:
+//   ←     from the first position after it goes to the end of the line above (stays put on the first line or under
+//         a heading)
+//   Home  goes to the first position after it
+// null: nothing hidden here (other lines, fenced code, raw mode).
+function hiddenLead(state, pos) {
+  if (!state.field(preview, false)) return null;
+  const line = state.doc.lineAt(pos);
+  const b = scanBlock(line.text);
+  if (!b || !["task", "bullet", "ordered"].includes(b.type)) return null;
+  const at = line.from + (b.type === "ordered" ? b.from : b.to);
+  return at > line.from && !inFence(state, pos) ? { line, at } : null;
+}
+// Where a caret meant for `pos` should rest: past the hidden part. For hosts that place the caret themselves.
+export function caretStop(state, pos) {
+  const m = hiddenLead(state, pos);
+  return m && pos < m.at ? m.at : pos;
+}
+export function leftOfMarker(view) {
+  const { state } = view, r = state.selection.main;
+  if (state.selection.ranges.length > 1 || !r.empty) return false;
+  const m = hiddenLead(state, r.head);
+  if (!m || r.head !== m.at) return false;
+  // Under a heading it stays put too: one stray ← and the next letters would be typed into the heading.
+  if (m.line.number === 1 || scanBlock(state.doc.line(m.line.number - 1).text)?.type === "heading") return true;
+  // One step left of the line start is CodeMirror's own move, so tables and folded lines above are skipped.
+  const next = view.moveByChar(EditorSelection.cursor(m.line.from), false);
+  view.dispatch({ selection: next, scrollIntoView: true, userEvent: "select" });
+  return true;
+}
+export function homeToContent(view) {
+  const { state } = view, r = state.selection.main;
+  if (state.selection.ranges.length > 1) return false;
+  const m = hiddenLead(state, r.head);
+  if (!m || r.head < m.at) return false;
+  // In a wrapped line Home first goes to the start of the visual row.
+  const row = view.moveToLineBoundary(EditorSelection.cursor(r.head, r.assoc), false);
+  if (row.head > m.at) return false;
+  view.dispatch({ selection: EditorSelection.cursor(m.at), scrollIntoView: true, userEvent: "select" });
+  return true;
+}
+
+// Every other way to land on the marker's left edge (click, ↑ ↓, → from the line above) goes to the first
+// content letter as well. From the first content letter the line start itself stays reachable, so no motion
+// command can get stuck.
+// Only bare carets moved by the user: selections, edits and host changes are left alone, and so is a composition.
+// During a composition nothing is moved; a caret that landed on a marker right after the last syllable is put right
+// by the refresh that ends it.
+export const caretPastMarker = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged && !tr.selection && tr.startState.field(preview, false)?.frozen === "compose" && tr.effects.some((e) => e.is(refresh))) {
+    const { selection, readOnly } = tr.startState, head = selection.main.head;
+    const at = readOnly || selection.ranges.length > 1 || !selection.main.empty ? head : caretStop(tr.startState, head);
+    return at === head ? tr : [tr, { selection: EditorSelection.cursor(at), sequential: true }];
+  }
+  if (!tr.selection || tr.docChanged || !tr.isUserEvent("select")) return tr;
+  if (tr.startState.readOnly || tr.startState.field(preview, false)?.frozen === "compose") return tr;
+  const sel = tr.newSelection;
+  if (sel.ranges.length > 1 || !sel.main.empty) return tr;
+  const m = hiddenLead(tr.startState, sel.main.head);
+  if (!m || sel.main.head >= m.at) return tr;
+  if (m.line.number > 1 && sel.main.head === m.line.from && tr.startState.selection.main.head === m.at) return tr;
+  return [tr, { selection: EditorSelection.cursor(m.at), sequential: true }];
+});
+
 export const editKeys = Prec.high(keymap.of([
   { key: "Enter", run: enterList },
   { key: "Backspace", run: backspaceAfterTable(tablesOf) },
-  { key: "Backspace", run: backspaceMarker },
+  { key: "Backspace", run: backspaceMarker, shift: backspaceMarker },
+  { key: "Ctrl-Backspace", mac: "Alt-Backspace", run: backspaceMarker },
+  { key: "ArrowLeft", run: leftOfMarker },
+  { key: "Ctrl-ArrowLeft", mac: "Alt-ArrowLeft", run: leftOfMarker },
+  { key: "Home", run: homeToContent },
+  { mac: "Cmd-ArrowLeft", run: homeToContent },
   { key: "Tab", run: (v) => shiftLines(v, 1), shift: (v) => shiftLines(v, -1) },
   { key: "Mod-b", run: formatWith(toggleBoldSelection) },
   { key: "Mod-u", run: formatWith(toggleUnderlineSelection) },

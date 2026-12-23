@@ -3,7 +3,7 @@
 
 import { StateField, StateEffect } from "@codemirror/state";
 import { EditorView, Decoration, WidgetType, ViewPlugin } from "@codemirror/view";
-import { isFence, isHr, touches, revealsPrefix, scanBlock, toggledCheckChar, shortUrl } from "./marks.js";
+import { createListDepth, isFence, isHr, touches, revealsPrefix, scanBlock, toggledCheckChar, shortUrl } from "./marks.js";
 import { tableAt } from "./table-model.js";
 import { TableWidget, classFor, setLinkAttrs, onTap } from "./table.js";
 import { efConfig } from "./config.js";
@@ -134,10 +134,12 @@ function build(state) {
   const texts = [];
   for (const t of doc.iterLines()) texts.push(t);
   let fenced = false;
+  const depthOf = createListDepth();
   for (let i = 1; i <= doc.lines; i++) {
     const line = doc.line(i);
     const text = texts[i - 1];
     if (isFence(text)) {
+      if (!fenced) depthOf(text, null);
       fenced = !fenced;
       out.push(lineClass("ef-codeblock ef-fence").range(line.from));
       continue;
@@ -178,6 +180,7 @@ function build(state) {
     }
 
     const blk = sc.block;
+    const depth = depthOf(text, blk);
     let inlineFrom = 0;
     if (blk) {
       inlineFrom = blk.to;
@@ -187,14 +190,22 @@ function build(state) {
         out.push(lineClass(`ef-h ef-h${Math.min(blk.level, 4)}`).range(line.from));
         out.push((shown ? MUTED : HIDE).range(line.from, line.from + blk.to));
       } else if (blk.type === "ordered") {
-        out.push(lineClass("ef-li ef-ol", orderedStyle(blk.level)).range(line.from));
+        out.push(lineClass("ef-li ef-ol", orderedStyle(depth)).range(line.from));
+        // The padding draws the indent, so the typed spaces are hidden (they used to add to it).
+        if (blk.from > 0) {
+          out.push(HIDE.range(line.from, line.from + blk.from));
+          atomic.push(HIDE.range(line.from, line.from + blk.from));
+        }
         out.push(MUTED.range(line.from + blk.from, line.from + blk.to));
       } else if (blk.type === "quote") {
         out.push(lineClass("ef-quote").range(line.from));
         if (blk.to > blk.from) out.push((shown ? MUTED : HIDE).range(line.from + blk.from, line.from + blk.to));
       } else {
         const cls = blk.type === "task" && blk.checked ? "ef-li ef-done" : "ef-li";
-        out.push(lineClass(cls, listStyle(blk.level)).range(line.from));
+        out.push(lineClass(cls, listStyle(depth)).range(line.from));
+        // The caret never rests inside the marker: one letter typed between `- [ ]` and its space makes
+        // `- [ ]text`, which is a bullet, not a task.
+        if (blk.to > 0) atomic.push(HIDE.range(line.from, line.from + blk.to));
         if (shown) {
           if (blk.to > blk.from) out.push(MUTED.range(line.from + blk.from, line.from + blk.to));
         } else {

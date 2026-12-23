@@ -6,6 +6,8 @@
 //                                                   (tests, or hosts that build their own EditorView)
 //   worknotePreset(options)       → preset object  WorkNote-only syntax
 //   toggleTaskAt(state, pos)      → transaction spec flipping one checkbox character, or null
+//   caretStop(state, pos)         → position where a caret meant for `pos` should rest (past a hidden list
+//                                   marker); for hosts that place the caret themselves
 //   VERSION
 //   refreshFolds, openFolds       fold effects: re-run compute / notice a guard opening hidden lines
 //   EditorView, EditorState       re-exported so hosts that pass `extensions` use the CodeMirror copy
@@ -20,13 +22,13 @@ import { EditorView, keymap, Decoration, ViewPlugin } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { efConfig, coarsePointer } from "./core/config.js";
 import { preview, focusState, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo } from "./core/preview.js";
-import { editKeys, taskShorthandHandler } from "./core/keys.js";
+import { editKeys, taskShorthandHandler, caretPastMarker, caretStop } from "./core/keys.js";
 import { pasteTables, releaseTable } from "./core/table.js";
 import { editFrameTheme } from "./core/theme.js";
 import { lineFolds, refreshFolds, openFolds } from "./core/folds.js";
 
 export { worknotePreset } from "./presets/worknote.js";
-export { toggleTaskAt, EditorView, EditorState };
+export { toggleTaskAt, caretStop, EditorView, EditorState };
 // Decoration · ViewPlugin: hosts that draw view-only line styling (e.g. section boxes) through `extensions`.
 // Decorations never touch the document text.
 export { Decoration, ViewPlugin };
@@ -62,6 +64,7 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       history(),
       editKeys,
       taskShorthandHandler,
+      caretPastMarker,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorView.lineWrapping,
       threeFingerUndo,
