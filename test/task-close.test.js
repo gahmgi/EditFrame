@@ -8,7 +8,7 @@ import { createState } from "../src/index.js";
 import { taskCloseInput, taskShorthandInput, backspaceMarker } from "../src/core/keys.js";
 import { closesTask, scanBlock } from "../src/core/marks.js";
 import { macSafari } from "../src/core/config.js";
-import { isSmartPunctuation, dropSmartPunctuation, holdCaret } from "../src/core/replace.js";
+import { isSmartPunctuation, dropSmartPunctuation, holdCaret, settle } from "../src/core/replace.js";
 
 const viewOf = (doc, at = doc.length, options) => {
   const v = { state: createState(doc, options), dispatch: (...specs) => { v.state = v.state.update(...specs).state; } };
@@ -148,4 +148,17 @@ test("any edit forgets the pending space; a host that holds edits back gets no h
   const held = viewOf("- [ ", 4, { extensions: [EditorState.transactionFilter.of((tr) => (tr.docChanged ? [] : tr))] });
   assert.equal(taskCloseInput(held, 4, 4, "]"), true);
   assert.equal(held.text(), "- [ ");
+});
+
+test("the next key puts the caret back without waiting for the timer, once", () => {
+  const v = viewOf("a -- ");
+  const put = [];
+  Object.assign(v, {
+    hasFocus: true, contentDOM: { contains: () => true }, posAtDOM: () => 4, domAtPos: (offset) => ({ node: {}, offset }),
+    root: { getSelection: () => ({ focusNode: {}, focusOffset: 0, collapse: (n, o) => put.push(o) }) },
+  });
+  assert.equal(dropSmartPunctuation(v, 2, 4, "—"), true);
+  settle(v);
+  settle(v);
+  assert.deepEqual(put, [5]);
 });

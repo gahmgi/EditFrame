@@ -8,6 +8,7 @@
 // (beforeinput), WebKit still moves the caret afterwards by the length the swap would have changed, and the next
 // letters would land inside the dash - so the caret is put back once WebKit is done. Native inputs (table cells) do
 // not go through the editor and keep spellcheck off.
+import { Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 // The dash setting also turns `...` into an ellipsis and a longer row of dashes into several long ones.
@@ -19,8 +20,18 @@ export function isSmartPunctuation(was, now) { return SMART_RE.test(now) && PLAI
 export function dropSmartPunctuation(view, from, to, text) {
   const { state } = view;
   if (!state.selection.main.empty || !isSmartPunctuation(state.sliceDoc(from, to), text)) return false;
-  setTimeout(() => holdCaret(view, state), 0);
+  dropped.set(view, state);
+  setTimeout(() => settle(view), 0);
   return true;
+}
+
+// The caret is put back as soon as WebKit is done, and at the latest when the next key goes down: on a busy page that
+// key comes before the timer, and its letter would go in at the wrong place. A press puts the caret elsewhere anyway.
+const dropped = new WeakMap(); // view → the state whose caret counts
+export function settle(view) {
+  const was = dropped.get(view);
+  dropped.delete(view);
+  if (was) holdCaret(view, was);
 }
 
 // Put the caret back where `was` had it, in the editor and on the page (WebKit may not have reported its move yet).
@@ -33,4 +44,10 @@ export function holdCaret(view, was) {
   const at = view.domAtPos(head);
   sel.collapse(at.node, at.offset);
 }
-export const plainPunctuation = EditorView.inputHandler.of(dropSmartPunctuation);
+export const plainPunctuation = [
+  EditorView.inputHandler.of(dropSmartPunctuation),
+  Prec.highest(EditorView.domEventHandlers({
+    keydown(e, view) { settle(view); return false; },
+    mousedown(e, view) { dropped.delete(view); return false; },
+  })),
+];
