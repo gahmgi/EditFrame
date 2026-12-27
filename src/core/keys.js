@@ -1,8 +1,9 @@
 // Keyboard behaviour that makes hidden markers usable.
 
-import { Prec, EditorSelection, EditorState } from "@codemirror/state";
+import { Prec, EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { keymap, EditorView } from "@codemirror/view";
-import { continueList, scanBlock, taskShorthand, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges } from "./marks.js";
+import { isolateHistory } from "@codemirror/commands";
+import { continueList, scanBlock, taskShorthand, closesTask, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges } from "./marks.js";
 import { toggleBoldSelection, toggleStrikeSelection, toggleUnderlineSelection } from "./format.js";
 import { backspaceAfterTable, withLineBreaks, inFence } from "./table.js";
 import { tablesOf, preview, refresh } from "./preview.js";
@@ -188,6 +189,45 @@ export function taskShorthandInput(view, from, to, text) {
   return true;
 }
 export const taskShorthandHandler = EditorView.inputHandler.of(taskShorthandInput);
+
+// Typing the `]` of `- [ ]` at the end of a line adds the space the marker needs (marks.js closesTask), so the
+// checkbox that appears stays one whatever is typed next. `]` is never part of a Hangul composition, which is why
+// the space goes in here and not in front of the first letter. It is its own undo step, also apart from what is typed next: undoing that leaves the
+// space, or the letters typed instead would turn the checkbox back into a bullet.
+// Someone who types the space anyway gets one space, not two: the first space right after is taken as the one
+// already there. `closedAt` holds that caret position until any edit or caret move.
+const markClosed = StateEffect.define();
+export const closedAt = StateField.define({
+  create: () => -1,
+  update(at, tr) {
+    for (const e of tr.effects) if (e.is(markClosed)) return e.value;
+    return tr.docChanged || tr.selection ? -1 : at;
+  },
+});
+export function taskCloseInput(view, from, to, text) {
+  const { state } = view;
+  if ((text !== "]" && text !== " ") || from !== to || state.readOnly || view.composing) return false;
+  if (state.selection.ranges.length > 1) return false;
+  if (text === " ") {
+    if (state.field(closedAt, false) !== from) return false;
+    view.dispatch({ effects: markClosed.of(-1) });
+    return true;
+  }
+  const line = state.doc.lineAt(from);
+  if (from !== line.to || !closesTask(line.text.slice(0, from - line.from)) || inFence(state, from)) return false;
+  view.dispatch({ changes: { from, insert: "]" }, selection: { anchor: from + 1 }, userEvent: "input.type" });
+  if (view.state.doc === state.doc) return true; // the host is holding edits back (a transaction filter)
+  view.dispatch({
+    changes: { from: from + 1, insert: " " },
+    selection: { anchor: from + 2 },
+    effects: markClosed.of(from + 2),
+    annotations: isolateHistory.of("full"),
+    userEvent: "input.shorthand",
+    scrollIntoView: true,
+  });
+  return true;
+}
+export const taskCloseHandler = [closedAt, EditorView.inputHandler.of(taskCloseInput)];
 
 // List lines: the hidden part at the line start is one unit (preview.js atomicRanges) - indentation and marker of
 // a task or bullet, the indentation of an ordered item (its number is visible text). Its left edge is the line

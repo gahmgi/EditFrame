@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased - 2026-12-27
+
+- Typing the `]` of `- [ ]` at the end of a line adds the space the marker needs. The checkbox was already drawn at
+  that point, and the next letter typed right away turned the line back into a bullet with a literal `[ ]`. Typing the
+  space as well still gives one space (`closedAt`). `[] ` is unchanged, and `[ ] ` / `- [] ` stay as typed.
+- Safari on a Mac: spellcheck is on in the text, because macOS text replacements (`->` to `→`) only work where it is
+  (`macSafari`). The smart quotes, dashes and ellipses that come with it are dropped (`core/replace.js`). Autocorrect stays off.
+  Table cells, iPhone, iPad and other browsers are unchanged.
+- Checked in a macOS 27 WKWebView with real key events. Not checked: a real Korean input method, red spelling underlines.
+- `dist/editframe.mjs` 315.6 KB raw / 103.6 KB gzip. `node scripts/bench.mjs`: within budget.
+
 ## Unreleased - 2026-12-23
 
 - The hidden marker of a task or bullet is one unit for the caret. Before, one ← on an empty `- [ ] ` put the

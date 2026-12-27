@@ -20,11 +20,12 @@
 import { EditorState, EditorSelection, Compartment } from "@codemirror/state";
 import { EditorView, keymap, Decoration, ViewPlugin } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
-import { efConfig, coarsePointer } from "./core/config.js";
+import { efConfig, coarsePointer, macSafari } from "./core/config.js";
 import { preview, focusState, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo } from "./core/preview.js";
-import { editKeys, taskShorthandHandler, caretPastMarker, caretStop } from "./core/keys.js";
+import { editKeys, taskShorthandHandler, taskCloseHandler, caretPastMarker, caretStop } from "./core/keys.js";
 import { pasteTables, releaseTable } from "./core/table.js";
 import { editFrameTheme } from "./core/theme.js";
+import { plainPunctuation } from "./core/replace.js";
 import { lineFolds, refreshFolds, openFolds } from "./core/folds.js";
 
 export { worknotePreset } from "./presets/worknote.js";
@@ -64,12 +65,14 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       history(),
       editKeys,
       taskShorthandHandler,
+      taskCloseHandler,
+      plainPunctuation,
       caretPastMarker,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorView.lineWrapping,
       threeFingerUndo,
       pasteTables, // also in raw mode: the result is plain GFM text
-      EditorView.contentAttributes.of({ spellcheck: "false", autocorrect: "off", autocapitalize: "off", "aria-label": options.ariaLabel || "본문" }),
+      EditorView.contentAttributes.of({ spellcheck: String(macSafari()), autocorrect: "off", autocapitalize: "off", "aria-label": options.ariaLabel || "본문" }),
       // The host's own link handler runs before preset handlers.
       efConfig.of({ onLinkClick: options.onLinkClick, openButton: typeof options.openButton === "boolean" ? options.openButton : coarsePointer() }),
       ...presets.map((p) => efConfig.of(p)),

@@ -30,3 +30,13 @@ export function coarsePointer() {
 export function finePointer() {
   try { return typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches; } catch { return false; }
 }
+
+// Safari on a Mac applies the text replacements registered in macOS (`->` to `→`) only where spellcheck is on.
+// Elsewhere spellcheck stays off: other engines have nothing to gain from it, and on iPhone and iPad (which also
+// report "MacIntel", but with touch points) nothing about typing changes. Autocorrect stays off in the text.
+export function macSafari() {
+  try {
+    return typeof navigator !== "undefined" && /^Apple/.test(navigator.vendor || "")
+      && /^Mac/.test(navigator.platform || "") && !(navigator.maxTouchPoints > 0);
+  } catch { return false; }
+}

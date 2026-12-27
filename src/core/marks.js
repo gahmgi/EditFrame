@@ -335,6 +335,12 @@ export function taskShorthand(before) {
   return m ? { from: m[1].length, insert: "- [ ] " } : null;
 }
 
+// `- [ ]` is drawn as a checkbox as soon as `]` is typed, but GFM needs a space after it: the next letter typed
+// right away turned the line back into a bullet with a literal `[ ]`. True when the text before the caret is one
+// `]` short of an empty task marker.
+const OPEN_TASK_RE = /^[ \t]*[-*+][ \t]+\[ $/;
+export function closesTask(before) { return OPEN_TASK_RE.test(String(before == null ? "" : before)); }
+
 // Flip the state character of a checkbox. `box` is the line offset of `[`. Done is a lowercase x.
 export function toggledCheckChar(text, box) {
   const ch = String(text || "")[box + 1];
