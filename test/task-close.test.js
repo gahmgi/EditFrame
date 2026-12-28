@@ -1,7 +1,7 @@
 // Typing `- [ ]` and going straight on: the checkbox that appeared must stay a checkbox.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { createState } from "../src/index.js";
@@ -148,6 +148,7 @@ const pageOf = (doc, at = doc.length, options) => {
     root: { getSelection: () => ({ focusNode: {}, get focusOffset() { return v.page; }, collapse: (n, o) => { v.page = o; } }) },
     dispatch: (...specs) => {
       const tr = v.state.update(...specs), changed = tr.docChanged;
+      if (changed) v.typed = tr.annotation(Transaction.userEvent);
       v.state = tr.state;
       v.caret.update({ docChanged: changed, changes: tr.changes, transactions: [tr], state: tr.state });
     },
@@ -188,6 +189,9 @@ test("the next key, composition or timer puts the caret back, each on its own", 
   const v = dropped();
   await new Promise((done) => setTimeout(done, 5));
   assert.deepEqual(v.carets(), [5, 5], "timer");
+  const right = pageOf("a -> ");
+  right.swap(4); right.fire("keydown"); right.webkit(1); right.fire("keydown");
+  assert.deepEqual(right.carets(), [1, 1], "nothing to put back, and the arrow key after it counts");
 });
 
 test("the caret is put back on the page too when WebKit has not reported its move", () => {
@@ -230,6 +234,7 @@ test("text that comes without a key goes in at the user's caret", () => {
   const v = dropped();
   assert.equal(type(v), true, "WebKit does not put it in as well");
   assert.deepEqual([v.text(), v.state.selection.main.head], ["a --  ", 6]);
+  assert.equal(v.typed, "input.type", "undo groups it with typing");
   assert.equal(type(v), false, "only the first one");
   assert.equal(type(dropped(), { inputType: "insertCompositionText" }), false);
   assert.equal(type(dropped(), { data: null }), false);
@@ -251,10 +256,14 @@ test("the next swap in the same go is stopped only when the dropped one moved it
   late.swap(3);
   late.later = () => dropSmartPunctuation(late, 0, 3, "…");
   assert.equal(late.swap(2), true, "the first one is read only when the second comes");
-  const quote = pageOf('"->');
+  const quote = pageOf('"-> ');
   quote.swap(1);
   assert.equal(dropSmartPunctuation(quote, 0, 1, "“"), true);
   assert.equal(quote.swap(3), false, "a quote keeps its length, so `->` still becomes an arrow");
+  const picked = pageOf("a -- ");
+  picked.dispatch({ selection: EditorSelection.range(2, 4) });
+  picked.swap(4);
+  assert.equal(picked.caret.swap, null, "typed over a selection");
   const ro = pageOf("a", 1, { readOnly: true });
   ro.swap(1);
   assert.equal(ro.caret.swap, null);
