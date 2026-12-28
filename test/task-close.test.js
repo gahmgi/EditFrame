@@ -156,7 +156,12 @@ const pageOf = (doc, at = doc.length, options) => {
   v.plugin = (p) => (p === swapCaret ? v.caret : null);
   v.on = on;
   // Returns whether the event was taken from WebKit.
-  v.fire = (type, e = {}) => { let taken = 0; for (const f of on[type] ?? []) f({ preventDefault: () => taken++, stopImmediatePropagation: () => taken++, ...e }); return taken === 2; };
+  // Like the browser, it lets waiting work (`v.later`: CodeMirror reading the page) run after each listener.
+  v.fire = (type, e = {}) => {
+    let taken = 0;
+    for (const f of on[type] ?? []) { f({ preventDefault: () => taken++, stopImmediatePropagation: () => taken++, ...e }); const work = v.later; v.later = null; work?.(); }
+    return taken === 2;
+  };
   v.swap = (end) => v.fire("beforeinput", { inputType: "insertReplacementText", getTargetRanges: () => (end == null ? [] : [{ endContainer: {}, endOffset: end }]) });
   v.webkit = (head) => { v.page = head; v.dispatch({ selection: { anchor: head }, userEvent: "select" }); };
   v.carets = () => [v.state.selection.main.head, v.page];
@@ -242,6 +247,10 @@ test("the next swap in the same go is stopped only when the dropped one moved it
   assert.equal(dropped().swap(3), true, "`--` to one dash: one off");
   assert.equal(dropped().swap(null), true, "place unknown");
   assert.equal(dropped().swap(5), false, "an input method changing the syllable before the caret");
+  const late = pageOf("...')");
+  late.swap(3);
+  late.later = () => dropSmartPunctuation(late, 0, 3, "…");
+  assert.equal(late.swap(2), true, "the first one is read only when the second comes");
   const quote = pageOf('"->');
   quote.swap(1);
   assert.equal(dropSmartPunctuation(quote, 0, 1, "“"), true);

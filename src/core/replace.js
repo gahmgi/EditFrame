@@ -37,13 +37,15 @@ export class SwapCaret {
     this.view = view;
     this.swap = null; // { head: where the user's caret belongs, shifted: a dropped swap had another length }
     const settle = () => this.settle();
-    this.on = { keydown: settle, compositionstart: settle, beforeinput: (e) => this.input(e), mousedown: () => { this.swap = null; } };
-    for (const type in this.on) view.contentDOM.addEventListener(type, this.on[type], true);
+    // The empty one comes first: WebKit may send the next swap before CodeMirror has read the last one, and the browser
+    // catches up (microtasks) between two listeners.
+    this.on = [["beforeinput", () => {}], ["beforeinput", (e) => this.input(e)], ["keydown", settle], ["compositionstart", settle], ["mousedown", () => { this.swap = null; }]];
+    for (const [type, f] of this.on) view.contentDOM.addEventListener(type, f, true);
   }
 
   destroy() {
     this.swap = null;
-    for (const type in this.on) this.view.contentDOM.removeEventListener(type, this.on[type], true);
+    for (const [type, f] of this.on) this.view.contentDOM.removeEventListener(type, f, true);
   }
 
   begin() {
