@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - 2026-12-28
+
+- The WorkNote preset turns typed arrows into one character: `->` into `→` as the `>` is typed, `<-` into `←` once a
+  space follows. The editor does it itself, on every device; one undo gives back what was typed (`core/keys.js`
+  `arrowInput`, `core/marks.js` `typedArrow`). Longer rows (`-->`, `<->`, `<!-- -->`), code and web addresses stay as
+  typed. Not in table cells (native inputs), and not without the preset.
+- `dist/editframe.mjs` 315.6 KB raw / 103.4 KB gzip. `node scripts/bench.mjs`: within budget.
+
 ## Unreleased - 2026-12-27
 
 - Typing the `]` of `- [ ]` at the end of a line adds the space the marker needs. The checkbox was already drawn at

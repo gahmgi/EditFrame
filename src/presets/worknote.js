@@ -12,6 +12,8 @@
 //   offsets in `hide` are relative to the match start; extra fields (e.g. `id`, `href`) are passed to
 //   onLinkClick as { type, id, href }.
 
+import { arrowHandler } from "../core/keys.js";
+
 export const WN_LINK_RE = /\[\[([^\]|\n]+?)\|([0-9a-f]{8}-[0-9a-f-]{27,})\]\]/gi;
 export const WN_OP_RE = /[ \t]*<!--\s*wn-op:.*?-->/gi;
 
@@ -20,6 +22,7 @@ export function worknotePreset(options = {}) {
   return {
     name: "worknote",
     alwaysHide: [WN_OP_RE],
+    extensions: [arrowHandler], // `->` and `<- ` become arrows as they are typed
     rules: [
       {
         type: "wnlink",

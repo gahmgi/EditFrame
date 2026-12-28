@@ -3,7 +3,7 @@
 import { Prec, EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { keymap, EditorView } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
-import { continueList, scanBlock, taskShorthand, closesTask, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges } from "./marks.js";
+import { continueList, scanBlock, taskShorthand, typedArrow, closesTask, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges } from "./marks.js";
 import { toggleBoldSelection, toggleStrikeSelection, toggleUnderlineSelection } from "./format.js";
 import { backspaceAfterTable, withLineBreaks, inFence } from "./table.js";
 import { tablesOf, preview, refresh } from "./preview.js";
@@ -189,6 +189,30 @@ export function taskShorthandInput(view, from, to, text) {
   return true;
 }
 export const taskShorthandHandler = EditorView.inputHandler.of(taskShorthandInput);
+
+// Typed arrows (marks.js typedArrow), for hosts that want them (presets/worknote.js). The editor does this itself, on
+// every device: letting macOS do it means spellcheck, and with it smart quotes and dashes (see index.js). The typed
+// character goes in first and the arrow is its own undo step, so one undo gives back `->`.
+export function arrowInput(view, from, to, text) {
+  const { state } = view;
+  if ((text !== ">" && text !== " ") || from !== to || state.readOnly || view.composing) return false;
+  if (state.selection.ranges.length > 1) return false;
+  const line = state.doc.lineAt(from);
+  const arrow = typedArrow(line.text.slice(0, from - line.from), text);
+  if (!arrow || inFence(state, from)) return false;
+  view.dispatch({ changes: { from, insert: text }, selection: { anchor: from + 1 }, userEvent: "input.type" });
+  if (view.state.doc === state.doc) return true; // the host is holding edits back (a transaction filter)
+  const start = line.from + arrow.from;
+  view.dispatch({
+    changes: { from: start, to: from + 1, insert: arrow.insert },
+    selection: { anchor: start + arrow.insert.length },
+    annotations: isolateHistory.of("full"),
+    userEvent: "input.shorthand",
+    scrollIntoView: true,
+  });
+  return true;
+}
+export const arrowHandler = EditorView.inputHandler.of(arrowInput);
 
 // Typing the `]` of `- [ ]` at the end of a line adds the space the marker needs (marks.js closesTask), so the
 // checkbox that appears stays one whatever is typed next. `]` is never part of a Hangul composition, which is why

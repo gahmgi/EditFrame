@@ -341,6 +341,17 @@ export function taskShorthand(before) {
 const OPEN_TASK_RE = /^[ \t]*[-*+][ \t]+\[ $/;
 export function closesTask(before) { return OPEN_TASK_RE.test(String(before == null ? "" : before)); }
 
+// Typed arrows: `->` as its `>` is typed, `<-` once a space follows (it may still become `<--`, `<->` or `a<-1`).
+// Longer rows (`-->`, `<!-- -->`, `<->`), code and web addresses stay as typed. Returns { from, insert } for the text
+// before the caret plus the typed `key`, or null.
+export function typedArrow(before, key) {
+  const text = String(before == null ? "" : before);
+  const insert = key === ">" ? "→" : key === " " ? "← " : "";
+  if (!insert || !(key === ">" ? /(?:^|[^-<])-$/ : /(?:^|[^-<])<-$/).test(text)) return null;
+  if (text.replace(/(`+)[^`]+\1(?!`)/g, "").includes("`") || /:\/\/\S*$/.test(text)) return null; // code still open
+  return { from: text.length - insert.length, insert }; // as long as what is before the caret: `-` and `→`, `<-` and `← `
+}
+
 // Flip the state character of a checkbox. `box` is the line offset of `[`. Done is a lowercase x.
 export function toggledCheckChar(text, box) {
   const ch = String(text || "")[box + 1];
