@@ -7,8 +7,6 @@ import { undo } from "@codemirror/commands";
 import { createState } from "../src/index.js";
 import { taskCloseInput, taskShorthandInput, backspaceMarker } from "../src/core/keys.js";
 import { closesTask, scanBlock } from "../src/core/marks.js";
-import { macSafari } from "../src/core/config.js";
-import { isSmartPunctuation, dropSmartPunctuation, holdCaret, caretEvents } from "../src/core/replace.js";
 
 const viewOf = (doc, at = doc.length, options) => {
   const v = { state: createState(doc, options), dispatch: (...specs) => { v.state = v.state.update(...specs).state; } };
@@ -85,60 +83,12 @@ test("a \\r\\n document keeps its line breaks", () => {
   assert.equal(viewOf("앞\r\n- ", 4).type("[ ]a").text(), "앞\r\n- [ ] a");
 });
 
-test("spellcheck is on only in Safari on a Mac", () => {
-  const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  const as = (n) => { Object.defineProperty(globalThis, "navigator", { value: n, configurable: true }); return macSafari(); };
-  try {
-    assert.equal(as({ vendor: "Apple Computer, Inc.", platform: "MacIntel", maxTouchPoints: 0 }), true);
-    assert.equal(as({ vendor: "Apple Computer, Inc.", platform: "MacIntel", maxTouchPoints: 5 }), false, "iPad");
-    assert.equal(as({ vendor: "Apple Computer, Inc.", platform: "iPhone", maxTouchPoints: 5 }), false);
-    assert.equal(as({ vendor: "Google Inc.", platform: "MacIntel", maxTouchPoints: 0 }), false, "Chrome on a Mac");
-    assert.equal(as({ vendor: "Google Inc.", platform: "Win32", maxTouchPoints: 0 }), false);
-    assert.equal(as(undefined), false);
-  } finally { if (was) Object.defineProperty(globalThis, "navigator", was); else delete globalThis.navigator; }
-});
-
-test("smart quotes and dashes are dropped, registered replacements are not", () => {
-  for (const [was, now] of [['"', "“"], ['"', "”"], ["'", "’"], ["--", "—"], ["---", "—"], ["--", "–"],
-    ["----", "——"], ["------", "———"], ["-----", "——"], ["...", "…"], ["......", "……"]]) {
-    assert.equal(isSmartPunctuation(was, now), true, `${was} ${now}`);
-  }
-  for (const [was, now] of [["->", "→"], ["<-", "←"], ["***", "•"], ["ㅂ", "바"], ["emd", "—"], ["", "—"], ["--", ""], ["-", "—"], ["..", "…"], ["--", "…a"]]) {
-    assert.equal(isSmartPunctuation(was, now), false, `${was} ${now}`);
-  }
-  const v = viewOf("a -- ");
-  assert.equal(dropSmartPunctuation(v, 2, 4, "—"), true);
-  assert.equal(v.text(), "a -- ");
-  assert.equal(v.state.selection.main.head, 5, "the caret stays where the user typed");
-  assert.equal(dropSmartPunctuation(viewOf("a "), 2, 2, "—"), false, "a dash typed on purpose stays");
-  v.dispatch({ selection: EditorSelection.range(2, 4) });
-  assert.equal(dropSmartPunctuation(v, 2, 4, "—"), false, "typed over a selection");
-});
-
-test("the editor has the handlers, and a bare caret is needed for a swap", () => {
-  const handlers = createState("").facet(EditorView.inputHandler);
-  assert.ok(handlers.includes(dropSmartPunctuation) && handlers.includes(taskCloseInput) && handlers.includes(taskShorthandInput));
-});
-
-test("holdCaret puts back a caret WebKit moved, and nothing else", () => {
-  const before = createState("a -- ").update({ selection: { anchor: 5 } }).state;
-  const page = (state, over = {}) => {
-    const v = {
-      state, hasFocus: true, moved: null, contentDOM: { contains: () => true },
-      dispatch: (spec) => { v.state = v.state.update(spec).state; },
-      posAtDOM: (node, offset) => offset, domAtPos: (offset) => ({ node: {}, offset }),
-      root: { getSelection: () => ({ focusNode: {}, focusOffset: over.shown ?? 4, collapse: (n, o) => { v.moved = o; } }) },
-      ...over,
-    };
-    holdCaret(v, before);
-    return [v.state.selection.main.head, v.moved];
-  };
-  const shifted = before.update({ selection: { anchor: 4 } }).state;
-  assert.deepEqual(page(shifted), [5, 5], "moved on the page and in the editor");
-  assert.deepEqual(page(before), [5, 5], "moved on the page only");
-  assert.deepEqual(page(before, { shown: 5 }), [5, null], "already right");
-  assert.deepEqual(page(shifted, { hasFocus: false }), [4, null], "the editor was left");
-  assert.deepEqual(page(createState("other").update({ selection: { anchor: 2 } }).state), [2, null], "another document");
+test("the editor has the handlers, and spellcheck stays off (it lets in the smart quotes and dashes of macOS)", () => {
+  const state = createState("");
+  const handlers = state.facet(EditorView.inputHandler);
+  assert.ok(handlers.includes(taskCloseInput) && handlers.includes(taskShorthandInput));
+  assert.ok(state.facet(EditorView.contentAttributes).some((a) => a.spellcheck === "false"));
+  assert.ok(!state.facet(EditorView.contentAttributes).some((a) => a.spellcheck === "true"));
 });
 
 test("any edit forgets the pending space; a host that holds edits back gets no half marker", () => {
@@ -148,19 +98,4 @@ test("any edit forgets the pending space; a host that holds edits back gets no h
   const held = viewOf("- [ ", 4, { extensions: [EditorState.transactionFilter.of((tr) => (tr.docChanged ? [] : tr))] });
   assert.equal(taskCloseInput(held, 4, 4, "]"), true);
   assert.equal(held.text(), "- [ ");
-});
-
-test("the next key or composition puts the caret back without waiting for the timer, once", () => {
-  for (const [event, want] of [["keydown", [5]], ["compositionstart", [5]], ["mousedown", []]]) {
-    const v = viewOf("a -- ");
-    const put = [];
-    Object.assign(v, {
-      hasFocus: true, contentDOM: { contains: () => true }, posAtDOM: () => 4, domAtPos: (offset) => ({ node: {}, offset }),
-      root: { getSelection: () => ({ focusNode: {}, focusOffset: 0, collapse: (n, o) => put.push(o) }) },
-    });
-    assert.equal(dropSmartPunctuation(v, 2, 4, "—"), true);
-    assert.equal(caretEvents[event]({}, v), false);
-    caretEvents.keydown({}, v);
-    assert.deepEqual(put, want, event);
-  }
 });

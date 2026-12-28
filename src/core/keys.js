@@ -192,8 +192,8 @@ export const taskShorthandHandler = EditorView.inputHandler.of(taskShorthandInpu
 
 // Typing the `]` of `- [ ]` at the end of a line adds the space the marker needs (marks.js closesTask), so the
 // checkbox that appears stays one whatever is typed next. `]` is never part of a Hangul composition, which is why
-// the space goes in here and not in front of the first letter. It is its own undo step, also apart from what is typed next: undoing that leaves the
-// space, or the letters typed instead would turn the checkbox back into a bullet.
+// the space goes in here and not in front of the first letter. It is its own undo step, also apart from what is typed
+// next: undoing that leaves the space, or the letters typed instead would turn the checkbox back into a bullet.
 // Someone who types the space anyway gets one space, not two: the first space right after is taken as the one
 // already there. `closedAt` holds that caret position until any edit or caret move.
 const markClosed = StateEffect.define();
