@@ -11,11 +11,12 @@
 - WebKit misplaces the caret after a swap - a dropped one, and on a bullet line also one that went through - and the
   next letters landed inside the text (`어...그 사람 말`, `- "ok"->go now`). The editor now notes the user's caret when a
   swap begins, carries it through the changes and puts it back before the next key, composition or keyless text
-  (`SwapCaret`). A second swap in the same go as a dropped one (`...')`) is stopped: WebKit would hit the wrong letters.
+  (`SwapCaret`). A second swap in the same go as a dropped one (`...')`, or `... ` typed before a `--`) is stopped: WebKit
+  would hit the wrong letters.
   All of this is loaded only in Safari on a Mac.
 - Checked in a macOS 27 WKWebView with real key events and an imitated Korean input method. Not checked: a real Korean
   input method, red spelling underlines.
-- `dist/editframe.mjs` 317.0 KB raw / 104.0 KB gzip. `node scripts/bench.mjs`: within budget.
+- `dist/editframe.mjs` 317.1 KB raw / 104.1 KB gzip. `node scripts/bench.mjs`: within budget.
 
 ## Unreleased - 2026-12-23
 

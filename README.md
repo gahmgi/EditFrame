@@ -118,7 +118,7 @@ const myPreset = {
 
 ## 크기
 
-`dist/editframe.mjs`: **317.0 KB**(압축 전) / **104.0 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
+`dist/editframe.mjs`: **317.1 KB**(압축 전) / **104.1 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
 
 ## 개발
 

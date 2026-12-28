@@ -163,7 +163,7 @@ const pageOf = (doc, at = doc.length, options) => {
     for (const f of on[type] ?? []) { f({ preventDefault: () => taken++, stopImmediatePropagation: () => taken++, ...e }); const work = v.later; v.later = null; work?.(); }
     return taken === 2;
   };
-  v.swap = (end) => v.fire("beforeinput", { inputType: "insertReplacementText", getTargetRanges: () => (end == null ? [] : [{ endContainer: {}, endOffset: end }]) });
+  v.swap = (end, start = end - 1) => v.fire("beforeinput", { inputType: "insertReplacementText", getTargetRanges: () => (end == null ? [] : [{ startContainer: {}, startOffset: start, endContainer: {}, endOffset: end }]) });
   v.webkit = (head) => { v.page = head; v.dispatch({ selection: { anchor: head }, userEvent: "select" }); };
   v.carets = () => [v.state.selection.main.head, v.page];
   return v;
@@ -251,7 +251,22 @@ test("text that comes without a key goes in at the user's caret", () => {
 test("the next swap in the same go is stopped only when the dropped one moved its place", () => {
   assert.equal(dropped().swap(3), true, "`--` to one dash: one off");
   assert.equal(dropped().swap(null), true, "place unknown");
-  assert.equal(dropped().swap(5), false, "an input method changing the syllable before the caret");
+  // `음... ` typed before `-- 끝`: the swap of `--` comes two places early, on `. `, which ends at the caret.
+  const before = pageOf("음... -- 끝", 5);
+  before.swap(4, 1);
+  assert.equal(dropSmartPunctuation(before, 1, 4, "…"), true);
+  assert.equal(before.swap(5, 3), true, "the swap of a `--` after the caret");
+  assert.equal(before.swap(5), true, "a space is no letter");
+  const syllable = pageOf("음...네");
+  syllable.swap(4, 1);
+  assert.equal(dropSmartPunctuation(syllable, 1, 4, "…"), true);
+  assert.equal(syllable.swap(4), true, "not at the caret");
+  assert.equal(syllable.swap(6, 4), true, "past the caret");
+  assert.equal(syllable.swap(5), false, "an input method changing the syllable before the caret");
+  const word = pageOf("음...가나");
+  word.swap(4, 1);
+  assert.equal(dropSmartPunctuation(word, 1, 4, "…"), true);
+  assert.equal(word.swap(6, 4), true, "two letters");
   const late = pageOf("...')");
   late.swap(3);
   late.later = () => dropSmartPunctuation(late, 0, 3, "…");

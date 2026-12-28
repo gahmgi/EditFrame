@@ -80,9 +80,9 @@ export class SwapCaret {
     const { view, swap } = this, { state } = view;
     if (state.readOnly || !view.hasFocus) return;
     if (e.inputType === "insertReplacementText") {
-      // The next swap in the same go (`...'` then `)`) is placed as if the dropped one had happened and would hit the
-      // wrong letters. An input method changing the syllable it just put in names its own place, up to the caret.
-      if (swap?.shifted && !this.endsAtCaret(e)) stop(e);
+      // The next swap in the same go (`...'` then `)`, or `... ` typed before a `--`) is placed as if the dropped one had
+      // happened and would hit the wrong letters. An input method changing the syllable it just put in is no such swap.
+      if (swap?.shifted && !this.changesLetter(e)) stop(e);
       else if (state.selection.main.empty) this.begin();
     } else if (swap && e.inputType === "insertText" && e.data) {
       // Text without a key (an input method that commits a syllable and a space in one go): WebKit chose its place
@@ -95,9 +95,11 @@ export class SwapCaret {
     }
   }
 
-  endsAtCaret(e) {
-    const range = e.getTargetRanges?.()[0];
-    return !!range && this.view.posAtDOM(range.endContainer, range.endOffset) === this.swap.head;
+  // One letter, right before the caret.
+  changesLetter(e) {
+    const { view, swap } = this, range = e.getTargetRanges?.()[0];
+    if (!range || view.posAtDOM(range.endContainer, range.endOffset) !== swap.head) return false;
+    return /^\p{L}$/u.test(view.state.sliceDoc(view.posAtDOM(range.startContainer, range.startOffset), swap.head));
   }
 }
 function stop(e) { e.preventDefault(); e.stopImmediatePropagation(); }
