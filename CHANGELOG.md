@@ -8,8 +8,13 @@
 - Safari on a Mac: spellcheck is on in the text, because macOS text replacements (`->` to `→`) only work where it is
   (`macSafari`). The smart quotes, dashes and ellipses that come with it are dropped (`core/replace.js`). Autocorrect stays off.
   Table cells, iPhone, iPad and other browsers are unchanged.
-- Checked in a macOS 27 WKWebView with real key events. Not checked: a real Korean input method, red spelling underlines.
-- `dist/editframe.mjs` 315.9 KB raw / 103.6 KB gzip. `node scripts/bench.mjs`: within budget.
+- After such a drop the caret is back before the next letter in three more cases (`replace.js`): the key right after a
+  composition, which CodeMirror passes over in Safari (`...네` + space put the space before the dots); text an input
+  method commits without a key; and a second swap in the same go (`...')`), which WebKit places as if the first had
+  happened. That second swap is not taken, so an arrow typed right against dropped dots stays `->`.
+- Checked in a macOS 27 WKWebView with real key events and an imitated Korean input method (342 random lines). Not
+  checked: a real Korean input method, red spelling underlines.
+- `dist/editframe.mjs` 316.4 KB raw / 103.8 KB gzip. `node scripts/bench.mjs`: within budget.
 
 ## Unreleased - 2026-12-23
 

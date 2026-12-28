@@ -8,7 +8,7 @@ import { createState } from "../src/index.js";
 import { taskCloseInput, taskShorthandInput, backspaceMarker } from "../src/core/keys.js";
 import { closesTask, scanBlock } from "../src/core/marks.js";
 import { macSafari } from "../src/core/config.js";
-import { isSmartPunctuation, dropSmartPunctuation, holdCaret, caretEvents } from "../src/core/replace.js";
+import { isSmartPunctuation, dropSmartPunctuation, holdCaret, caretEvents, watchKeys } from "../src/core/replace.js";
 
 const viewOf = (doc, at = doc.length, options) => {
   const v = { state: createState(doc, options), dispatch: (...specs) => { v.state = v.state.update(...specs).state; } };
@@ -150,17 +150,64 @@ test("any edit forgets the pending space; a host that holds edits back gets no h
   assert.equal(held.text(), "- [ ");
 });
 
+// An editor on a page where WebKit has just moved the caret one place left of where the user typed.
+const droppedView = (options) => {
+  const v = viewOf("a -- ", 5, options), keys = [];
+  v.put = [];
+  Object.assign(v, {
+    hasFocus: true, posAtDOM: () => 4, domAtPos: (offset) => ({ node: {}, offset }),
+    contentDOM: { contains: () => true, addEventListener: (n, f, capture) => keys.push([n, f, capture]), removeEventListener: (n, f) => keys.splice(keys.findIndex((k) => k[1] === f), 1) },
+    root: { getSelection: () => ({ focusNode: {}, focusOffset: 0, collapse: (n, o) => v.put.push(o) }) },
+  });
+  v.watch = watchKeys(v);
+  v.key = () => { for (const [n, f] of keys) if (n === "keydown") f({}); };
+  v.keys = keys;
+  assert.equal(dropSmartPunctuation(v, 2, 4, "—"), true);
+  return v;
+};
+
 test("the next key or composition puts the caret back without waiting for the timer, once", () => {
-  for (const [event, want] of [["keydown", [5]], ["compositionstart", [5]], ["mousedown", []]]) {
-    const v = viewOf("a -- ");
-    const put = [];
-    Object.assign(v, {
-      hasFocus: true, contentDOM: { contains: () => true }, posAtDOM: () => 4, domAtPos: (offset) => ({ node: {}, offset }),
-      root: { getSelection: () => ({ focusNode: {}, focusOffset: 0, collapse: (n, o) => put.push(o) }) },
-    });
-    assert.equal(dropSmartPunctuation(v, 2, 4, "—"), true);
-    assert.equal(caretEvents[event]({}, v), false);
-    caretEvents.keydown({}, v);
-    assert.deepEqual(put, want, event);
-  }
+  const key = droppedView();
+  key.key(); key.key();
+  assert.deepEqual(key.put, [5], "a key");
+  const compose = droppedView();
+  assert.equal(caretEvents.compositionstart({}, compose), false);
+  compose.key();
+  assert.deepEqual(compose.put, [5], "a composition");
+  const press = droppedView();
+  assert.equal(caretEvents.mousedown({}, press), false);
+  press.key();
+  assert.deepEqual(press.put, [], "a press");
+});
+
+test("keys are heard on the element, before CodeMirror (which skips the first one after a composition)", () => {
+  const v = droppedView();
+  assert.equal(caretEvents.keydown, undefined);
+  assert.deepEqual(v.keys.map(([n, , capture]) => [n, capture]), [["keydown", true]]);
+  v.watch.destroy();
+  assert.equal(v.keys.length, 0);
+});
+
+test("text that comes without a key goes in at the caret the user sees", () => {
+  const press = (v, over = {}) => caretEvents.beforeinput({ inputType: "insertText", data: " ", ...over }, v);
+  const moved = (options) => { const v = droppedView(options); v.dispatch({ selection: { anchor: 4 }, userEvent: "select" }); return v; };
+  const v = moved();
+  assert.equal(press(v), true, "WebKit does not put it in as well");
+  assert.deepEqual([v.text(), v.state.selection.main.head, v.put], ["a --  ", 6, [5]]);
+  assert.equal(press(v), false, "only the first one");
+  assert.equal(press(moved(), { inputType: "insertCompositionText" }), false);
+  assert.equal(press(viewOf("a")), false, "nothing was dropped");
+  const seen = [];
+  const host = moved({ extensions: [EditorView.inputHandler.of((view, from, to, text) => { seen.push([from, to, text]); return true; })] });
+  assert.equal(press(host), true);
+  assert.deepEqual([seen, host.text()], [[[5, 5, " "]], "a -- "], "the handlers get it first, like typed text");
+});
+
+test("a second swap in the same go is not taken when the first would have moved it", () => {
+  const swap = { inputType: "insertReplacementText" };
+  assert.equal(caretEvents.beforeinput(swap, droppedView()), true, "`--` to one dash: the place is one off");
+  const quote = viewOf('"->', 3);
+  assert.equal(dropSmartPunctuation(quote, 0, 1, "“"), true);
+  assert.equal(caretEvents.beforeinput(swap, quote), false, "a quote keeps its length, so `->` still becomes an arrow");
+  assert.equal(caretEvents.beforeinput(swap, viewOf("->")), false, "nothing was dropped");
 });
