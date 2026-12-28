@@ -26,7 +26,8 @@ export function dropSmartPunctuation(view, from, to, text) {
 }
 
 // The caret is put back as soon as WebKit is done, and at the latest when the next key goes down: on a busy page that
-// key comes before the timer, and its letter would go in at the wrong place. A press puts the caret elsewhere anyway.
+// key comes before the timer, and its letter would go in at the wrong place. An input method (Korean) starts composing
+// before WebKit reports the key, so that counts as the next key too. A press puts the caret elsewhere anyway.
 const dropped = new WeakMap(); // view → the state whose caret counts
 export function settle(view) {
   const was = dropped.get(view);
@@ -44,10 +45,12 @@ export function holdCaret(view, was) {
   const at = view.domAtPos(head);
   sel.collapse(at.node, at.offset);
 }
+export const caretEvents = {
+  keydown(e, view) { settle(view); return false; },
+  compositionstart(e, view) { settle(view); return false; },
+  mousedown(e, view) { dropped.delete(view); return false; },
+};
 export const plainPunctuation = [
   EditorView.inputHandler.of(dropSmartPunctuation),
-  Prec.highest(EditorView.domEventHandlers({
-    keydown(e, view) { settle(view); return false; },
-    mousedown(e, view) { dropped.delete(view); return false; },
-  })),
+  Prec.highest(EditorView.domEventHandlers(caretEvents)),
 ];

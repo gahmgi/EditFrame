@@ -9,7 +9,7 @@
   (`macSafari`). The smart quotes, dashes and ellipses that come with it are dropped (`core/replace.js`). Autocorrect stays off.
   Table cells, iPhone, iPad and other browsers are unchanged.
 - Checked in a macOS 27 WKWebView with real key events. Not checked: a real Korean input method, red spelling underlines.
-- `dist/editframe.mjs` 315.8 KB raw / 103.6 KB gzip. `node scripts/bench.mjs`: within budget.
+- `dist/editframe.mjs` 315.9 KB raw / 103.6 KB gzip. `node scripts/bench.mjs`: within budget.
 
 ## Unreleased - 2026-12-23
 
