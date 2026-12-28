@@ -8,13 +8,14 @@
 - Safari on a Mac: spellcheck is on in the text, because macOS text replacements (`->` to `→`) only work where it is
   (`macSafari`). The smart quotes, dashes and ellipses that come with it are dropped (`core/replace.js`). Autocorrect stays off.
   Table cells, iPhone, iPad and other browsers are unchanged.
-- After such a drop the caret is back before the next letter in three more cases (`replace.js`): the key right after a
-  composition, which CodeMirror passes over in Safari (`...네` + space put the space before the dots); text an input
-  method commits without a key; and a second swap in the same go (`...')`), which WebKit places as if the first had
-  happened. That second swap is not taken, so an arrow typed right against dropped dots stays `->`.
-- Checked in a macOS 27 WKWebView with real key events and an imitated Korean input method (342 random lines). Not
-  checked: a real Korean input method, red spelling underlines.
-- `dist/editframe.mjs` 316.4 KB raw / 103.8 KB gzip. `node scripts/bench.mjs`: within budget.
+- WebKit misplaces the caret after a swap - a dropped one, and on a bullet line also one that went through - and the
+  next letters landed inside the text (`어...그 사람 말`, `- "ok"->go now`). The editor now notes the user's caret when a
+  swap begins, carries it through the changes and puts it back before the next key, composition or keyless text
+  (`SwapCaret`). A second swap in the same go as a dropped one (`...')`) is stopped: WebKit would hit the wrong letters.
+  All of this is loaded only in Safari on a Mac.
+- Checked in a macOS 27 WKWebView with real key events and an imitated Korean input method. Not checked: a real Korean
+  input method, red spelling underlines.
+- `dist/editframe.mjs` 317.0 KB raw / 104.0 KB gzip. `node scripts/bench.mjs`: within budget.
 
 ## Unreleased - 2026-12-23
 

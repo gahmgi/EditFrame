@@ -66,7 +66,7 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       editKeys,
       taskShorthandHandler,
       taskCloseHandler,
-      plainPunctuation,
+      macSafari() ? plainPunctuation : [],
       caretPastMarker,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorView.lineWrapping,

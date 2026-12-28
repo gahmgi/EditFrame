@@ -11,7 +11,7 @@
 > tables with editable cells and a row/column menu), turns tables pasted from spreadsheets or web pages
 > into GFM, offers a tap-to-open button for links on touch screens, is built around Korean IME safety on
 > iOS Safari and Windows Chrome, and takes product-specific inline syntax through presets. Ships as one ESM file with CodeMirror bundled
-> (`dist/editframe.mjs`, ~316 KB raw / ~104 KB gzip). MIT.
+> (`dist/editframe.mjs`, ~317 KB raw / ~104 KB gzip). MIT.
 
 ## 무엇을 하나
 
@@ -118,7 +118,7 @@ const myPreset = {
 
 ## 크기
 
-`dist/editframe.mjs`: **316.4 KB**(압축 전) / **103.8 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
+`dist/editframe.mjs`: **317.0 KB**(압축 전) / **104.0 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
 
 ## 개발
 
