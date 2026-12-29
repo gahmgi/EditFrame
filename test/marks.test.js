@@ -146,6 +146,9 @@ test("italic, strikethrough, inline code; code content is not parsed", () => {
   const sc = scanLine(t);
   assert.deepEqual(sc.inline.map((e) => e.type), ["italic", "italic", "strike", "code"]);
   assert.equal(visible(t, hidesOf(sc)), "기울임 과 밑줄표기 와 취소 그리고 **코드**");
+  const around = "**빵과 `우유` 사기** ~~`표`~~ **나 `다** 라`";
+  assert.deepEqual(scanLine(around).inline.map((e) => e.type), ["bold", "code", "strike", "code", "code"], "marks around a code span, none that end inside one");
+  assert.equal(visible(around, hidesOf(scanLine(around))), "빵과 우유 사기 표 **나 다** 라");
   assert.equal(scanLine("snake_case_name").inline.length, 0, "underscores inside words are not italic");
   assert.equal(scanLine("2 * 3 * 4").inline.length, 0);
 });

@@ -143,7 +143,8 @@ export function createScanner({ rules = [], alwaysHide = [] } = {}) {
     const taken = ops.map(([from, to]) => ({ from, to }));
     const inline = [];
     const add = (el) => {
-      if (taken.some((t) => crosses(t, el) || (t.opaque && overlaps(t, el)))) return;
+      // A code span takes no marks inside it; marks around a whole one (`**use `npm` here**`) are fine.
+      if (taken.some((t) => crosses(t, el) || (t.opaque && t.from <= el.from && el.to <= t.to))) return;
       // Nothing may land inside another element's hidden marker (e.g. `**` inside a link target).
       if (inline.some((o) => o.hide.some(([a, b]) => overlaps({ from: a, to: b }, el)) && !(el.from <= o.from && o.to <= el.to))) return;
       taken.push(el);
