@@ -98,6 +98,17 @@ test("one word of a longer phrase comes off, or goes on, by itself", () => {
   assert.equal(pressed("~~지난 **일정** 표~~", 7, 9, "strike"), "~~지난~~ **일정** ~~표~~");
 });
 
+test("what stood between two pieces of the same format comes off: they become one, and links stay two", () => {
+  const on = (line, word, kind) => pressed(line, line.indexOf(word), line.indexOf(word) + word.length, kind);
+  assert.equal(on("**one**~~**two**~~**three**", "two", "strike"), "**onetwothree**");
+  assert.equal(on("~~one~~**~~two~~**", "two"), "~~onetwo~~", "`~~~~` in between is not even drawn");
+  assert.equal(on("~~**one**~~<u>~~**two**~~</u>", "two", "underline"), "~~**onetwo**~~", "and what is inside them");
+  assert.equal(on("<u>one two</u>~~<u>three</u>~~", "two", "strike"), "<u>one ~~two~~</u><u>~~three~~</u>", "not when a mark goes in between");
+  assert.equal(on("[one](http://a.b)**[two](http://a.b)**", "two"), "[one](http://a.b)[two](http://a.b)");
+  const line = "~~one~~**~~two~~**", r = caretFormat(line, line.indexOf("wo"), "bold");
+  assert.deepEqual([apply(line, r.edits), r.at], ["~~onetwo~~", 6], "a caret in the word");
+});
+
 test("code, addresses and links take a format as a whole", () => {
   const line = "실행은 `npm test` 로";
   for (const [a, b] of [[5, 8], [4, 14], [6, 13]]) {

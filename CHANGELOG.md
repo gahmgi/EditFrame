@@ -11,6 +11,8 @@
     nothing else is selected with them. Code spans and chips take a format as a whole. Code blocks, tables, rules and
     lines folded away are left alone.
   - A line that was broken before (`**milk`, `**- milk `, `- **milk **`) becomes whole when it is selected and pressed.
+  - What stood between two pieces of a format comes off: they become one. `**one**~~**two**~~` without the strike is
+    `**onetwo**`; `****` in the middle of a word is not a mark in markdown.
   - A result that would not be drawn as meant is not applied (`core/format.js` `formatEdits`).
 - With nothing selected, the shortcut starts a format to type into, and a second press ends it; it used to add a pair
   (`**word****`). A space typed last goes outside. In the middle of a word it is the word. Enter inside a format leaves
@@ -26,7 +28,7 @@
   around it (`**see https://a.b**`), as in GFM.
 - `scripts/replay-traces.mjs` checks these keys, bold on whole lines and typed into, and Safari's key order (Chrome under
   Safari's name). It runs on a Mac too.
-- `dist/editframe.mjs` 324.8 KB raw / 107.3 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
+- `dist/editframe.mjs` 325.1 KB raw / 107.5 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
 
 ## Unreleased - 2026-12-28
 

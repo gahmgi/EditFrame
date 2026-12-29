@@ -87,6 +87,14 @@ function place(line, others, kind, from, to) {
   return [[a, b]];
 }
 
+// `**one**~~**two**~~` without the `~~` is one bold piece: the marks that meet once [x, y) is gone go too - `****` is not a mark in
+// markdown - unless one of `puts` comes in between.
+function meeting(pairs, [x, y], puts = []) {
+  const p = pairs.find((p) => isFormat(p.type) && p.to === x), q = p && pairs.find((q) => q.type === p.type && q.from === y);
+  if (!q || puts.some((put) => p.b <= put.from && put.from <= q.a)) return [];
+  return [[p.b, p.to], [q.from, q.a], ...meeting(pairs, [p.b, q.a], puts)];
+}
+
 // Everything on the screen: each visible character with the formats, links and chips it is part of. `covered` gives the ranges of `kind`.
 // A single star is left out: `***word***` is right, and drawn with one star left over.
 function look(line, kind, covered, gone = []) {
@@ -104,6 +112,8 @@ function look(line, kind, covered, gone = []) {
   return out;
 }
 const inner = (pairs) => pairs.map((p) => [p.a, p.b]);
+const cut = ([from, to]) => ({ from, to, insert: "" });
+const inOrder = (edits) => edits.sort((p, q) => p.from - q.from || p.to - q.to);
 const applied = (text, edits) => edits.reduceRight((t, e) => t.slice(0, e.from) + e.insert + t.slice(e.to), text);
 // Where a position is after the edits. side < 0: in front of what is put in there.
 const moved = (edits, pos, side) => edits.reduce((p, e) => p + (e.to < pos || (e.to === pos && (side > 0 || e.from < pos)) ? e.insert.length - (e.to - e.from) : 0), pos);
@@ -124,8 +134,9 @@ function reformat(line, kind, s, e, on, scan, lead) {
       const k = puts.findIndex((p) => (p.from === x || p.from === y) && p.insert === line.text.slice(x, y));
       if (k >= 0) puts.splice(k, 1);
       return k < 0;
-    }).map(([from, to]) => ({ from, to, insert: "" }));
-    const edits = [...cuts, ...puts].sort((p, q) => p.from - q.from || p.to - q.to), after = readLine(applied(line.text, edits), kind, scan);
+    });
+    cuts.push(...cuts.flatMap((c) => meeting(others, c, puts)));
+    const edits = inOrder([...cuts.map(cut), ...puts]), after = readLine(applied(line.text, edits), kind, scan);
     const kept = [...ranges, ...inner(own.filter((p) => !hit.includes(p)))];
     if (look(line, kind, kept, gone) === look(after, kind, inner(after.pairs.filter((p) => p.type === kind)))) return edits;
   }
@@ -222,7 +233,9 @@ export function caretFormat(text, at, kind, scan = scanLine) {
   }
   if (m && m.to >= 0) {
     if (letters(text.slice(at, m.to)) || !letters(text.slice(m.from, at))) {
-      return { edits: [{ from: m.from, to: m.from + n, insert: "" }, { from: m.to, to: m.to + c, insert: "" }], at: at - n };
+      const { pairs } = readLine(text, kind, scan), marks = [[m.from, m.from + n], [m.to, m.to + c]];
+      const edits = inOrder([...marks, ...marks.flatMap((x) => meeting(pairs, x))].map(cut));
+      return { edits, at: moved(edits, at, 1) };
     }
     const out = m.to + c;
     return { edits: word < at ? [{ from: word, to: word, insert: text.slice(at, out) }, { from: at, to: out, insert: "" }] : [], at: out };
