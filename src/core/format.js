@@ -261,10 +261,10 @@ function marksOf(text, at) {
     const prev = text[from - 1] || "", next = text[end] || "", glued = t !== "<u>" && wordAt(text, from - 1);
     const sides = t === "**" && prev !== "*" && next !== "*" ? starSides(text, from, end) : { opens: /\S/.test(next), closes: /\S/.test(prev) };
     const opens = t === "<u>" || (t !== "</u>" && ((end === at && !glued) || sides.opens));
-    const closes = t === "</u>" || (t !== "<u>" && (from === at || sides.closes));
     const k = open.findLastIndex((o) => o.close === t);
+    const closes = t === "</u>" || (t !== "<u>" && (from === at || sides.closes || (sides.ends && open[k]?.starts)));
     if (closes && k >= 0) pairs.push({ ...open.splice(k)[0], to: from });
-    else if (opens) open.push({ open: t, close: t === "<u>" ? "</u>" : t, from, glued });
+    else if (opens) open.push({ open: t, close: t === "<u>" ? "</u>" : t, from, glued, starts: sides.starts });
   }
   return [...pairs, ...open.filter((o) => !o.glued).map((o) => ({ ...o, to: -1 }))];
 }

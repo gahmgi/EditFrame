@@ -587,3 +587,8 @@ test("a line break the host puts in is left alone", () => {
   e.view.dispatch({ changes: { from: 3, insert: "\n" }, userEvent: "input.host" });
   assert.equal(e.doc, "**우\n유**");
 });
+
+test("Enter inside a bold that ends in a sign, with a digit right behind it", () => {
+  assert.deepEqual(breakMarks("**시간 맞춤:**10시", 5), { left: "**시간** ", right: "**맞춤:**10시" });
+  assert.equal(breakMarks("(가+나)**2 + (다+라)**2", 9), null); // no format there
+});

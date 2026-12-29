@@ -31,11 +31,12 @@
 - Bold is paired as markdown pairs it (`core/marks.js` `boldPairs`), not by the first `**` found: `010-12**-34**` and
   `one**, two**` hid their stars and showed bold, a rendered page did not. Next to Hangul, where particles are written right
   behind a word, a mark may also stand between a sign and a letter: `**one(two)**` followed by a particle.
+  A bold that starts after a space also ends behind the signs of a Hangul word when a digit or a Latin letter follows: `**시간:**10시`.
 - Marks around a whole code span are drawn: `**use `npm` here**` kept its raw `**`. A bare address ends before the marks
   around it (`**see https://a.b**`), as in GFM.
 - `scripts/replay-traces.mjs` checks these keys, bold on whole lines and typed into, and Safari's key order (Chrome under
   Safari's name). It runs on a Mac too.
-- `dist/editframe.mjs` 327.7 KB raw / 108.7 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
+- `dist/editframe.mjs` 327.9 KB raw / 108.8 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
 
 ## Unreleased - 2026-12-28
 

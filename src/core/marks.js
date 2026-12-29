@@ -30,12 +30,18 @@ const HANGUL = /[\u3131-\ud7a3]/, SIGN = /[\p{P}\p{S}]/u;
 // `오늘**(내일)**`. But in front of these the stars hide letters or point to a note: `one**, two**`, `이**(1), 저**(2)`.
 const AFTER_WORD = /^(?:[,.:;!?)\]}>」』〉》”’…·、。/]|\([^*()]*\)[^*\u3131-\ud7a3]+[\u3131-\ud7a3]+\*\*+\()/;
 const OPENING_SIGN = /[([{<「『〈《“‘]/;
+// A Hangul word and the signs behind it, in front of a digit or a Latin letter: `**시간:**10시`. That ends a bold which starts after a space,
+// not one that starts behind a letter or a sign: `(가+나)**2 + (다+라)**2`.
+const HANGUL_AND_SIGNS = /[\u3131-\ud7a3][^\sA-Za-z0-9\u3131-\ud7a3*]*$/;
 export function starSides(text, from, to) {
   const before = /[^]?$/u.exec(text.slice(Math.max(0, from - 2), from))[0] || " ", after = String.fromCodePoint(text.codePointAt(to) ?? 32); // an emoji is two units
   const space = (c) => /\s/.test(c), sign = (c) => SIGN.test(c), word = (c) => !space(c) && !sign(c);
+  const signed = !OPENING_SIGN.test(before) && text[from - 2] !== "*";
   return {
     opens: !space(after) && (!sign(after) || !word(before) || (to - from < 4 && HANGUL.test(before) && !AFTER_WORD.test(text.slice(to)))),
-    closes: !space(before) && (!sign(before) || !word(after) || (HANGUL.test(after) && !OPENING_SIGN.test(before) && text[from - 2] !== "*")),
+    closes: !space(before) && (!sign(before) || !word(after) || (HANGUL.test(after) && signed)),
+    starts: space(before) || OPENING_SIGN.test(before),
+    ends: sign(before) && signed && /[A-Za-z0-9]/.test(after) && HANGUL_AND_SIGNS.test(text.slice(Math.max(0, from - 16), from)), // of one that `starts`
   };
 }
 // `taken`: code, links, addresses. Stars in them are not marks, except in the text of a link, among themselves.
@@ -47,14 +53,14 @@ function boldPairs(text, taken) {
     let from = m.index;
     const to = from + m[0].length, n = m[0].length, link = taken.find((t) => t.from < to && from < t.to);
     if (link && !(link.type === "mdlink" && !link.image && link.hide[0][1] <= from && to <= link.hide[1][0])) continue;
-    const { opens, closes } = starSides(text, from, to);
-    for (let i = closes ? open.length - 1 : -1; i >= 0 && to - from > 1; i--) {
+    const { opens, closes, starts, ends } = starSides(text, from, to);
+    for (let i = closes || ends ? open.length - 1 : -1; i >= 0 && to - from > 1; i--) {
       const o = open[i];
-      if (o.link !== link || ((o.both || opens) && (o.n + n) % 3 === 0 && n % 3)) continue; // the rule of three: `**one****two**` is one piece
+      if (o.link !== link || !(closes || o.starts) || ((o.both || opens) && (o.n + n) % 3 === 0 && n % 3)) continue; // the rule of three: `**one****two**` is one piece
       open.length = i + 1; // those in between are text
       for (; to - from > 1 && o.to - o.from > 1; from += 2, o.to -= 2) pairs.push({ type: "bold", from: o.to - 2, to: from + 2, hide: [[o.to - 2, o.to], [from, from + 2]] });
     }
-    if (opens && to - from > 1) open.push({ from, to, n, both: closes, link });
+    if (opens && to - from > 1) open.push({ from, to, n, both: closes, starts, link });
   }
   return pairs;
 }
