@@ -6,7 +6,8 @@
 //
 // 1. Starts scripts/serve.mjs on a free port, launches headless Chrome with a throwaway profile (cdp.mjs).
 // 2. Opens /lab/ (which imports dist/editframe.mjs) and fails on any console error or uncaught exception.
-// 3. Lab checks: the table «⋯» menu (every item, mouse + touch), 「열기 ↗」 (touch emulation), paste.
+// 3. Lab checks: the table «⋯» menu (every item, mouse + touch), 「열기 ↗」 (touch emulation), paste, format keys,
+//    Tab / Enter right after a Hangul syllable (drawn at once, focus stays, one indent).
 // 4. For each trace: loads setup.doc, places the caret, runs the steps through real input paths, waits for
 //    the IME guard's idle window, and compares the document with `expect` (byte for byte).
 //
@@ -260,7 +261,9 @@ async function pasteCheck(cdp, problems) {
   await cdp.eval(`(async () => { __ef.load("basic"); await navigator.clipboard.writeText("a\\tb\\n1\\t2"); })()`);
   const keyPaste = async (modifiers) => {
     await cdp.eval(`(() => { __ef.editor.setDoc("글"); const v = __ef.editor.view; v.focus(); v.dispatch({ selection: { anchor: 1 } }); })()`);
-    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: modifiers & 8 ? "V" : "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers });
+    // Chrome on a Mac pastes on ⌘V only, so there the key brings the command along.
+    const commands = process.platform === "darwin" ? [modifiers & 8 ? "pasteAndMatchStyle" : "paste"] : [];
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: modifiers & 8 ? "V" : "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers, commands });
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: modifiers & 8 ? "V" : "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers });
     await sleep(80);
     return cdp.eval("__ef.editor.getDoc()");
@@ -308,8 +311,63 @@ async function formatKeysCheck(cdp, problems) {
   if ((got = await press("X", "KeyX", 88, 10)) !== "가나다") fail("Ctrl+Shift+X still toggles strike " + JSON.stringify(got));
   await select("가나다", 0, 3);
   if ((got = await press("b", "KeyB", 66, 2)) !== "**가나다**") fail("Ctrl+B did not wrap " + JSON.stringify(got));
+  // A triple click ends at the start of the next line; the marks stay on the words of each line, past its marker.
+  await select("- [ ] 우유 \n- 빵\n끝", 0, 13);
+  if ((got = await press("b", "KeyB", 66, 2)) !== "- [ ] **우유** \n- **빵**\n끝") fail("Ctrl+B on whole lines " + JSON.stringify(got));
+  await cdp.eval(`__ef.editor.view.dispatch({ selection: { anchor: __ef.editor.view.state.doc.length } })`);
+  await sleep(500);
+  if (await cdp.eval(`__ef.editor.view.contentDOM.textContent.includes("**") || document.querySelectorAll(".ef-bold").length !== 2`)) fail("bold on whole lines is not drawn (or ** is visible)");
   if (problems.length > before) { bad++; for (const p of problems.slice(before)) console.log("  " + p); }
-  console.log(`${bad ? "FAIL" : "PASS"} format keys (Alt+Shift+5 strike on/off and drawn, Ctrl+Shift+X is not strike, Ctrl+B)`);
+  console.log(`${bad ? "FAIL" : "PASS"} format keys (Alt+Shift+5 strike on/off and drawn, Ctrl+Shift+X is not strike, Ctrl+B, whole lines)`);
+  return bad ? 1 : 0;
+}
+
+// Tab and Enter that end a Hangul syllable. The line takes its new shape before the next paint (typing is held for 300 ms), a Tab
+// pressed while the syllable is open neither leaves the editor nor indents twice, and it still counts when the browser sends no
+// second one. The order is that of Chrome: keydown (229) → the syllable goes in → keydown.
+async function syllableKeysCheck(cdp, problems) {
+  const before = problems.length;
+  let bad = 0;
+  const fail = (msg) => { bad++; console.log("FAIL keys after a syllable: " + msg); };
+  const down = async (key, vk, code = key) => {
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  };
+  const compose = async (doc) => {
+    await cdp.eval(`(() => { __ef.load("basic"); __ef.editor.setDoc(${JSON.stringify(doc)}); const v = __ef.editor.view; v.focus(); v.dispatch({ selection: { anchor: v.state.doc.length } }); })()`);
+    await sleep(50);
+    for (const t of ["ㄱ", "가", "각"]) { await runStep(cdp, { op: "ime", text: t }); await sleep(20); }
+  };
+  // Every shape the last line had in a painted frame after the key.
+  const watch = () => cdp.eval(`(() => { const f = window.__shapes = []; const root = __ef.editor.view.contentDOM; let on = true; setTimeout(() => { on = false; }, 600);
+    const at = () => { const l = [...root.querySelectorAll(".cm-line")].pop(); return getComputedStyle(l).paddingLeft + "|" + l.textContent; };
+    const tick = () => { f.push(at()); if (on) requestAnimationFrame(tick); };
+    addEventListener("keydown", (e) => { if (!e.isComposing) requestAnimationFrame(tick); }, { once: true, capture: true }); })()`);
+  for (const [label, doc, key, vk, want] of [
+    ["Tab", "- 빵\n- ", "Tab", 9, "- 빵\n  - 각"],
+    ["Tab, numbered", "1. 빵\n2. ", "Tab", 9, "1. 빵\n   1. 각"],
+    ["Enter", "- [ ] 빵\n- [ ] ", "Enter", 13, "- [ ] 빵\n- [ ] 각\n- [ ] "],
+  ]) {
+    await compose(doc);
+    await runStep(cdp, { op: "commit", text: "각" });
+    await watch();
+    await down(key, vk);
+    await sleep(750);
+    const got = await cdp.eval("__ef.editor.getDoc()"), shapes = await cdp.eval("[...new Set(window.__shapes)]");
+    if (got !== want) fail(`${label}: ${JSON.stringify(got)}`);
+    if (shapes.length !== 1) fail(`${label}: the line changed its shape after it was painted ${JSON.stringify(shapes)}`);
+  }
+  for (const again of [true, false]) {
+    await compose("- 빵\n- ");
+    await down("Tab", 229, "Tab");
+    await runStep(cdp, { op: "commit", text: "각" });
+    if (again) await down("Tab", 9);
+    await sleep(500);
+    const r = await cdp.eval(`({ doc: __ef.editor.getDoc(), focus: document.activeElement === __ef.editor.view.contentDOM })`);
+    if (r.doc !== "- 빵\n  - 각" || !r.focus) fail(`Tab while the syllable is open, ${again ? "sent again" : "not sent again"}: ${JSON.stringify(r)}`);
+  }
+  if (problems.length > before) { bad++; for (const p of problems.slice(before)) console.log("  " + p); }
+  console.log(`${bad ? "FAIL" : "PASS"} keys after a syllable (Tab and Enter drawn at once; Tab inside a syllable: focus stays, one indent)`);
   return bad ? 1 : 0;
 }
 
@@ -332,6 +390,7 @@ async function main() {
     failed += await openButtonCheck(cdp, problems);
     failed += await pasteCheck(cdp, problems);
     failed += await formatKeysCheck(cdp, problems);
+    failed += await syllableKeysCheck(cdp, problems);
 
     for (const file of files) {
       const t = JSON.parse(readFileSync(file, "utf8"));

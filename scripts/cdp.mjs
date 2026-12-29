@@ -82,6 +82,9 @@ export async function openLab() {
     await cdp.send("Runtime.enable");
     await cdp.send("Log.enable");
     await cdp.send("Page.enable");
+    // The checks press the keys of Windows (Ctrl+B, Alt+Shift+5) and the editor picks its keys by platform: say Windows on every machine.
+    const { userAgent } = await cdp.send("Browser.getVersion");
+    await cdp.send("Emulation.setUserAgentOverride", { userAgent, platform: "Win32" });
     await cdp.send("Page.navigate", { url: `http://127.0.0.1:${httpPort}/lab/` });
     await waitFor(() => cdp.eval("!!window.__ef"));
     return { cdp, problems, close };
