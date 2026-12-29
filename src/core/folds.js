@@ -13,7 +13,7 @@
 // Without whileEditing, folds exist only while read-only. In editing mode every line is visible, so a selection can never span
 // hidden text and delete it unseen. The document text is never changed.
 
-import { StateField, StateEffect, EditorState, RangeSet, Transaction } from "@codemirror/state";
+import { Facet, StateField, StateEffect, EditorState, RangeSet, Transaction } from "@codemirror/state";
 import { EditorView, Decoration, WidgetType } from "@codemirror/view";
 
 export const toggleFold = StateEffect.define(); // value: group key
@@ -21,6 +21,9 @@ export const openFolds = StateEffect.define(); // value: group keys opened becau
 // Host asks for compute() to run again without a document change (its fold choice changed, e.g. which
 // section an editor shows). Value ignored. Open keys are kept; a host that wants a fresh group uses a new key.
 export const refreshFolds = StateEffect.define();
+
+// What is folded away right now, [{ from, to }], for a command that leaves unseen lines alone.
+export const foldedText = Facet.define({ combine: (reads) => (state) => reads.flatMap((read) => read(state)) });
 
 class FoldWidget extends WidgetType {
   constructor(group, open) { super(); this.group = group; this.open = open; }
@@ -163,6 +166,7 @@ export function lineFolds(spec) {
     },
     provide: (f) => [
       EditorView.decorations.from(f, (v) => v.deco),
+      foldedText.of((state) => state.field(f, false)?.hidden || []),
       EditorView.atomicRanges.of((view) => {
         const v = view.state.field(f, false);
         if (!v || !v.hidden.length) return RangeSet.empty;

@@ -103,7 +103,7 @@ jamo. Rules:
 - `npm run build` — prints raw/gzip size.
 - `node scripts/replay-traces.mjs` — headless Chrome via CDP (`scripts/cdp.mjs`): lab loads without errors,
   the table «⋯» menu (every item, mouse + raw touch), 「열기 ↗」 (touch emulation), paste (real DOMParser), format
-  keys and the keys that end a syllable are checked (the page reports Windows on every machine), then `traces/*.json` are replayed (insertText, replacement, `Input.imeSetComposition`, keys,
+  keys and the keys that end a syllable are checked (the page reports Windows on every machine; once more in Safari's key order), then `traces/*.json` are replayed (insertText, replacement, `Input.imeSetComposition`, keys,
   table cells). Headless Chrome does not turn touches into clicks, so iOS tap behaviour still needs the device.
 - `node scripts/bench.mjs` — long-note timing (criterion 7); exits 1 when over budget. Record new numbers in
   README 「완성 기준」 when the decoration code changes.

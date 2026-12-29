@@ -1,12 +1,14 @@
 // Keyboard behaviour that makes hidden markers usable.
 
-import { Prec, EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Prec, EditorSelection, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { keymap, EditorView, ViewPlugin } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
 import { continueList, scanBlock, taskShorthand, typedArrow, closesTask, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges, isFence, isHr } from "./marks.js";
-import { toggleBoldSelection, toggleStrikeSelection, toggleUnderlineSelection, formatEdits } from "./format.js";
+import { isFormat, formatEdits, caretFormat, breakMarks, joinMarks } from "./format.js";
 import { backspaceAfterTable, withLineBreaks, inFence } from "./table.js";
 import { tablesOf, preview, refresh } from "./preview.js";
+import { efConfig } from "./config.js";
+import { foldedText } from "./folds.js";
 
 export const INDENT_UNIT = "  ";
 
@@ -94,36 +96,86 @@ function outdentEmptyItem(view, line) {
   return true;
 }
 
-// Bold, underline and strikethrough of the selection: Ctrl/⌘+B · U, Alt+Shift+5, and the host's toolbar buttons (exported, so a button
-// and its shortcut cannot drift apart). What is wrapped is decided in format.js formatEdits. Returns whether the text changed -
-// false for a selection with mixed marks, or one that cannot be formatted.
-const FORMATS = { bold: toggleBoldSelection, underline: toggleUnderlineSelection, strike: toggleStrikeSelection };
 // Where a line's own text starts. Past the marker: `~~- [ ] task~~` is no longer a task. A quote can hold a list.
 const contentStart = (text) => { const b = scanBlock(text); return !b ? 0 : b.type === "quote" ? b.to + contentStart(text.slice(b.to)) : b.to; };
-// Starts of the lines up to the selection's end where the marks would only be letters, or break something: fenced code, tables,
-// rules (not for a caret: the empty pair it is put into, `****`, is a rule by itself).
+// Starts of the lines up to `to` where the marks would only be letters, or break something: fenced code, tables, rules - and lines folded
+// away, which nobody sees change. A caret may be in a rule: the empty pair it is put into, `****`, is one by itself.
 function plainLines(state, { to, empty }) {
-  const out = new Set(), tables = tablesOf(state);
+  const out = new Set(), blocks = [...tablesOf(state), ...state.facet(foldedText)(state)];
   let open = false;
   for (let pos = 0; pos <= to;) {
     const line = state.doc.lineAt(pos), fence = isFence(line.text);
-    if (fence || open || (!empty && isHr(line.text)) || tables.some((t) => pos >= t.from && pos <= t.to)) out.add(pos);
+    if (fence || open || (!empty && isHr(line.text)) || blocks.some((t) => pos >= t.from && pos <= t.to)) out.add(pos);
     if (fence) open = !open;
     pos = line.to + 1;
   }
   return out;
 }
+// Bold, underline and strikethrough of the selection: Ctrl/⌘+B · U, Alt+Shift+5, and the host's toolbar buttons (exported, so a button
+// and its shortcut cannot drift apart). What is wrapped is decided in format.js formatEdits, and caretFormat with nothing selected.
+// Returns whether it did something - false for a selection that cannot be formatted.
 export function toggleFormat(view, kind) {
   const { state } = view, { doc } = state, sel = state.selection.main;
-  if (state.readOnly) return false;
-  const plain = plainLines(state, sel);
-  const res = formatEdits(doc.toString(), sel.from, sel.to, FORMATS[kind], { content: contentStart, skip: (at) => plain.has(at) });
+  if (state.readOnly || view.composing || !isFormat(kind)) return false; // composing: the browser still owns the last syllable
+  const { scan, lineHead } = state.facet(efConfig), plain = plainLines(state, sel);
+  // The host's own text at the start of a line (a time stamp) stays outside too, unless nothing else is selected.
+  const content = (text, at, to) => {
+    const own = contentStart(text), head = lineHead ? lineHead(text, at, state) : 0;
+    return head > own && to > head ? head : own;
+  };
+  if (sel.empty) {
+    const line = doc.lineAt(sel.head), pos = sel.head - line.from;
+    const res = plain.has(line.from) || pos < content(line.text, line.from, line.length) ? null : caretFormat(line.text, pos, kind, scan);
+    if (!res) return false;
+    view.dispatch({
+      changes: res.edits.map((e) => ({ from: line.from + e.from, to: line.from + e.to, insert: e.insert })),
+      selection: { anchor: line.from + res.at },
+      userEvent: res.edits.length ? "input.format" : "select",
+    });
+    return !res.edits.length || view.state.doc !== doc;
+  }
+  // Headings are drawn bold already, and a host may find its sections by them: changed only when nothing else is selected with them.
+  const lone = (at) => scanBlock(doc.lineAt(at).text)?.type === "heading";
+  const res = formatEdits(doc.toString(), sel.from, sel.to, kind, { scan, content, skip: (at) => plain.has(at), lone });
   if (!res) return false;
   view.dispatch({ changes: res.edits, selection: EditorSelection.range(res.from, res.to), userEvent: "input.format" });
   return view.state.doc !== doc;
 }
-// The key is taken either way: left to the browser, ⌘B and ⌘U format the page itself or open its source.
 const formatKey = (kind) => (view) => { if (view.state.readOnly) return false; toggleFormat(view, kind); return true; };
+
+// Enter inside a format, whoever answers the key - a list, a plain line, the host: both lines keep whole marks (format.js breakMarks).
+// Part of the same transaction, so one undo takes back both. The caret stays in front of the new mark, where Backspace joins the lines.
+export const breakFormats = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || tr.annotation(Transaction.userEvent) !== "input") return tr;
+  const state = tr.startState;
+  let n = 0, a = 0, b = 0, end = 0, breaks = false;
+  tr.changes.iterChanges((fromA, toA, _, toB, text) => { n++; a = fromA; b = toA; end = toB; breaks = text.lines > 1 && !text.line(1).text.trim(); });
+  if (n !== 1 || !breaks) return tr;
+  const line = state.doc.lineAt(a);
+  if (b > line.to || inFence(state, a)) return tr;
+  const head = line.text.slice(0, a - line.from), rest = line.text.slice(b - line.from);
+  const r = breakMarks(line.text, a - line.from, b - line.from);
+  if (!r) return tr;
+  let p = 0, q = 0; // only what differs is replaced: positions kept elsewhere (folds, a host's own marks) stay where they are
+  while (p < head.length && head[p] === r.left[p]) p++;
+  while (q < rest.length && q < r.right.length && rest[rest.length - 1 - q] === r.right[r.right.length - 1 - q]) q++;
+  return [tr, {
+    changes: [{ from: line.from + p, to: a, insert: r.left.slice(p) }, { from: end, to: end + rest.length - q, insert: r.right.slice(0, r.right.length - q) }],
+    sequential: true,
+  }];
+});
+
+// A deletion that brings two pieces of the same format together - Backspace after that Enter, or the space between two bold words: they
+// become one (format.js joinMarks). Also part of the transaction.
+export const joinFormats = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent("delete")) return tr;
+  let n = 0, at = 0;
+  tr.changes.iterChanges((fromA, toA, fromB, toB) => { n++; at = fromB === toB ? fromB : -1; });
+  if (n !== 1 || at < 0) return tr;
+  const line = tr.newDoc.lineAt(at), cut = joinMarks(line.text, at - line.from);
+  if (!cut || inFence(tr.startState, at)) return tr;
+  return [tr, { changes: { from: line.from + cut[0], to: line.from + cut[1] }, sequential: true }];
+});
 
 // Enter continues a list (the marker is hidden, so a new line must get it automatically).
 // Enter on an empty item steps out one level; at the top level it ends the list.
@@ -353,7 +405,7 @@ export const keyAfterSyllable = ViewPlugin.fromClass(class {
       this.view.contentDOM.dispatchEvent(e);
     }, 40);
   }
-  destroy() { this.win.removeEventListener("keydown", this.onKey, true); }
+  destroy() { this.tab = null; this.win.removeEventListener("keydown", this.onKey, true); }
 }, { eventHandlers: { compositionend(e) { if (e.target === this.view.contentDOM) this.ended(e.data); } } });
 
 export const editKeys = Prec.high(keymap.of([

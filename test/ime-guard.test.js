@@ -98,9 +98,22 @@ test("a command right after a syllable is drawn at once; typing after it is stil
   stop();
 });
 
-// The key that ends a syllable. Real browsers are covered by scripts/replay-traces.mjs (Chrome); Safari needs a Mac.
+test("a redraw that comes due while the next syllable is open is skipped", async () => {
+  const { view, stop } = watched("- [ ] ");
+  typed(view, "한", "input.type.compose");
+  view.composing = false;
+  typed(view, ".", "input.type"); // due in 300 ms
+  view.composing = true;
+  await wait(340);
+  assert.equal(view.redraws, 0);
+  assert.equal(view.state.field(preview).frozen, "compose");
+  stop();
+});
+
+// The key that ends a syllable. Real browsers are covered by scripts/replay-traces.mjs (Chrome, also under Safari's name).
 const listening = () => {
-  const win = new EventTarget(), contentDOM = { sent: [], dispatchEvent(e) { this.sent.push(e); } };
+  const win = { listeners: [], addEventListener(...l) { this.listeners.push(l); }, removeEventListener(...l) { this.listeners = this.listeners.filter((x) => x.some((v, i) => v !== l[i])); } };
+  const contentDOM = { sent: [], dispatchEvent(e) { this.sent.push(e); } };
   const view = { dom: { ownerDocument: { defaultView: win } }, contentDOM, composing: false, hasFocus: true };
   const plugin = keyAfterSyllable.create(view);
   const key = (o, safari = false) => { const e = { target: contentDOM, key: "", code: "", keyCode: 0, isComposing: false, stopped: false, preventDefault() { this.stopped = true; }, ...o }; plugin.key(e, safari); return e; };
@@ -150,4 +163,15 @@ test("a Tab the syllable did not end with is forgotten", async () => {
   }
   const l = listening();
   assert.equal(l.key({ key: "Tab", code: "Tab", keyCode: 229, isComposing: true, ctrlKey: true }).stopped, false, "Ctrl+Tab belongs to the browser");
+});
+
+test("an editor that is gone listens to no key and presses no Tab", async () => {
+  const { view, plugin, key, sent } = listening(), win = view.dom.ownerDocument.defaultView;
+  assert.equal(win.listeners.length, 1);
+  key({ key: "Tab", code: "Tab", keyCode: 229, isComposing: true });
+  plugin.ended("각");
+  plugin.destroy();
+  await wait(60);
+  assert.equal(win.listeners.length, 0);
+  assert.equal(sent.length, 0);
 });

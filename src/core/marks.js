@@ -156,7 +156,7 @@ export function createScanner({ rules = [], alwaysHide = [] } = {}) {
       for (const m of s.matchAll(rule.re)) {
         let el;
         if (rule.url) {
-          const url = m[0].replace(/[.,;:!?]+$/, "");
+          const url = m[0].replace(/[.,;:!?*_~]+$/, ""); // as GFM: `**see https://a.b**` ends the address before the stars
           el = { type: "url", from: m.index, to: m.index + url.length, hide: [], href: url };
         } else {
           const p = rule.parts(m);

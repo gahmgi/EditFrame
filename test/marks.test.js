@@ -98,6 +98,15 @@ test("8 overlap: bold link keeps both; `**` inside a link target is not bold", (
   assert.deepEqual(scanLine("[글](https://x.com/**a**)").inline.map((e) => e.type), ["mdlink"]);
 });
 
+test("marks that cross each other or a code span: one is drawn, the other stays text", () => {
+  const types = (s) => scanLine(s).inline.map((e) => e.type);
+  assert.deepEqual(types("**가 ~~나** 다~~"), ["bold"]);
+  assert.deepEqual(types("`가 **나` 다**"), ["code"]);
+  assert.deepEqual(types("**가 `나** 다`"), ["code"]);
+  assert.deepEqual(types("~~가 http://a.b/~~c"), ["url"], "a mark inside an address");
+  assert.deepEqual(types("**가 `나` 다**"), ["bold", "code"], "around a whole code span they are fine");
+});
+
 test("9 fences and rules are recognised", () => {
   assert.ok(isFence("```js"));
   assert.ok(!isFence("`인라인`"));

@@ -2,20 +2,31 @@
 
 ## Unreleased - 2026-12-29
 
-- Bold, underline and strikethrough wrap the words of a selection, not its edges. A triple click or Shift+Down ends at
-  the start of the next line, so the closing mark landed there; a trailing space gave `**word **`. Neither is bold, and
-  only the marks were visible. Spaces, line breaks and the line marker now stay outside, and several lines are formatted
-  one by one: the lines without the format get it, or it comes off when all of them have it. Code, tables and rules are
-  skipped (`core/format.js` `formatEdits`).
+- Bold, underline and strikethrough go by what is on the screen: which letters are selected, and which of them have the
+  format. When all of them have it, it comes off; otherwise all of them get it, also when some had it before (that used to
+  do nothing). The marks went to the edges of the selection, judged by the characters next to it, and in all these cases
+  only the marks were visible: a triple click or Shift+Down (it ends at the start of the next line), a trailing space
+  (`**word **`), several lines, a word with two formats, one word of a longer bold phrase, a word in a code span or a chip.
+  - Spaces, line breaks and the line marker stay outside, and each line is formatted on its own. Headings only when
+    nothing else is selected with them. Code spans and chips take a format as a whole. Code blocks, tables, rules and
+    lines folded away are left alone.
+  - A line that was broken before (`**milk`, `**- milk `, `- **milk **`) becomes whole when it is selected and pressed.
+  - A result that would not be drawn as meant is not applied (`core/format.js` `formatEdits`).
+- With nothing selected, the shortcut starts a format to type into, and a second press ends it; it used to add a pair
+  (`**word****`). A space typed last goes outside. In the middle of a word it is the word. Enter inside a format leaves
+  whole marks on both lines, and Backspace joins them again (`caretFormat`, `breakMarks`, `joinMarks`).
 - New export `toggleFormat(view, kind)`: the shortcut's own command, for a host's toolbar buttons, so that the two cannot
-  drift apart. `false` when nothing changed. It replaces `formatStart` in `core/keys.js` (never exported).
+  drift apart. `false` when it could do nothing. It replaces `formatStart` in `core/keys.js` (never exported).
+- New option `lineHead(text, from, state)`: what the host keeps at the start of a line (a time stamp) stays outside formats.
 - The key that ends a Hangul syllable works like any other. Tab, Enter and formatting right after a syllable are drawn at
   once instead of 300 ms later. Safari on a Mac: that first key was skipped, so Tab left the editor and Enter broke the
   list off. Other browsers: a Tab pressed while the syllable is open keeps the focus and indents once
   (`core/keys.js` `keyAfterSyllable`, `core/preview.js` `isCommand`). Typing itself is drawn as before.
-- Marks around a whole code span are drawn: `**use `npm` here**` kept its raw `**`.
-- `scripts/replay-traces.mjs` checks these keys and bold on whole lines, and runs on a Mac too.
-- `dist/editframe.mjs` 318.1 KB raw / 104.4 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
+- Marks around a whole code span are drawn: `**use `npm` here**` kept its raw `**`. A bare address ends before the marks
+  around it (`**see https://a.b**`), as in GFM.
+- `scripts/replay-traces.mjs` checks these keys, bold on whole lines and typed into, and Safari's key order (Chrome under
+  Safari's name). It runs on a Mac too.
+- `dist/editframe.mjs` 324.8 KB raw / 107.3 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
 
 ## Unreleased - 2026-12-28
 

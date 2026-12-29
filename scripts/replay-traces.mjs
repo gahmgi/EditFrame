@@ -24,7 +24,7 @@
 // Processes are stopped through their own handles (never by image name).
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { openLab, root, sleep } from "./cdp.mjs";
+import { openLab, root, sleep, waitFor } from "./cdp.mjs";
 
 const HOT_IDLE_MS = 700; // > HOT_MS (400) in src/core/preview.js, so the deferred recompute has run
 
@@ -317,8 +317,19 @@ async function formatKeysCheck(cdp, problems) {
   await cdp.eval(`__ef.editor.view.dispatch({ selection: { anchor: __ef.editor.view.state.doc.length } })`);
   await sleep(500);
   if (await cdp.eval(`__ef.editor.view.contentDOM.textContent.includes("**") || document.querySelectorAll(".ef-bold").length !== 2`)) fail("bold on whole lines is not drawn (or ** is visible)");
+  // Nothing selected: Ctrl+B, some words, Enter, some more; and Ctrl+B again instead of Enter. No mark is left over.
+  for (const [end, want] of [["Enter", "- **우유**\n- 빵"], ["b", "- **우유**빵"]]) {
+    await select("- ", 2, 2);
+    await press("b", "KeyB", 66, 2);
+    await runStep(cdp, { op: "commit", text: "우유" });
+    if (end === "b") await press("b", "KeyB", 66, 2); else await press("Enter", "Enter", 13, 0);
+    await runStep(cdp, { op: "commit", text: "빵" });
+    await sleep(600);
+    const r = await cdp.eval(`({ doc: __ef.editor.getDoc(), text: __ef.editor.view.contentDOM.textContent, bold: [...document.querySelectorAll(".ef-bold")].map((e) => e.textContent) })`);
+    if (r.doc !== want || r.text.includes("**") || r.bold.join() !== "우유") fail(`Ctrl+B typed into, ended with ${end}: ${JSON.stringify(r)}`);
+  }
   if (problems.length > before) { bad++; for (const p of problems.slice(before)) console.log("  " + p); }
-  console.log(`${bad ? "FAIL" : "PASS"} format keys (Alt+Shift+5 strike on/off and drawn, Ctrl+Shift+X is not strike, Ctrl+B, whole lines)`);
+  console.log(`${bad ? "FAIL" : "PASS"} format keys (Alt+Shift+5 strike on/off and drawn, Ctrl+Shift+X is not strike, Ctrl+B, whole lines, typed into)`);
   return bad ? 1 : 0;
 }
 
@@ -371,6 +382,39 @@ async function syllableKeysCheck(cdp, problems) {
   return bad ? 1 : 0;
 }
 
+// Safari on a Mac sends compositionend first and the key right after, and CodeMirror skips that key (keys.js keyAfterSyllable). Chrome
+// under Safari's name takes the same path in both. Runs last: the page is loaded again, twice.
+async function safariKeysCheck(cdp, problems) {
+  const before = problems.length;
+  let bad = 0;
+  const reload = async () => {
+    await cdp.eval("window.__old = true");
+    await cdp.send("Page.reload");
+    await waitFor(() => cdp.eval("!window.__old && !!window.__ef?.editor"));
+  };
+  const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(navigator, "vendor", { get: () => "Apple Computer, Inc." });` });
+  await reload();
+  for (const [label, doc, key, vk, modifiers, want] of [
+    ["Tab", "- 빵\n- ", "Tab", 9, 0, "- 빵\n  - 각"],
+    ["Shift+Tab", "- 빵\n  - ", "Tab", 9, 8, "- 빵\n- 각"],
+    ["Enter", "- [ ] ", "Enter", 13, 0, "- [ ] 각\n- [ ] "],
+  ]) {
+    await cdp.eval(`(() => { __ef.load("basic"); __ef.editor.setDoc(${JSON.stringify(doc)}); const v = __ef.editor.view; v.focus(); v.dispatch({ selection: { anchor: v.state.doc.length } }); })()`);
+    await sleep(50);
+    for (const t of ["ㄱ", "가", "각"]) { await runStep(cdp, { op: "ime", text: t }); await sleep(20); }
+    await runStep(cdp, { op: "commit", text: "각" });
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
+    await sleep(500);
+    const r = await cdp.eval(`({ doc: __ef.editor.getDoc(), focus: document.activeElement === __ef.editor.view.contentDOM })`);
+    if (r.doc !== want || !r.focus) { bad++; console.log(`FAIL Safari's key order, ${label}: ${JSON.stringify(r)}`); }
+  }
+  await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  await reload();
+  if (problems.length > before) { bad++; for (const p of problems.slice(before)) console.log("  " + p); }
+  console.log(`${bad ? "FAIL" : "PASS"} Safari's key order (Tab, Shift+Tab and Enter right after a syllable)`);
+  return bad ? 1 : 0;
+}
+
 async function main() {
   const files = process.argv.slice(2).length ? process.argv.slice(2) : readdirSync(join(root, "traces")).filter((f) => f.endsWith(".json")).map((f) => join(root, "traces", f));
   const lab = await openLab();
@@ -419,6 +463,7 @@ async function main() {
         for (const p of problems.slice(before)) console.log("  " + p);
       }
     }
+    failed += await safariKeysCheck(cdp, problems);
   } finally {
     await lab.close();
   }

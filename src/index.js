@@ -6,8 +6,8 @@
 //                                                   (tests, or hosts that build their own EditorView)
 //   worknotePreset(options)       → preset object  WorkNote-only syntax
 //   toggleTaskAt(state, pos)      → transaction spec flipping one checkbox character, or null
-//   toggleFormat(view, kind)      → bold / underline / strike of the selection, for toolbar buttons: the same command as the
-//                                   shortcut. false when nothing was changed
+//   toggleFormat(view, kind)      → bold / underline / strike of the selection, or on and off at the caret, for toolbar buttons:
+//                                   the same command as the shortcut. false when it could do nothing
 //   caretStop(state, pos)         → position where a caret meant for `pos` should rest (past a hidden list
 //                                   marker); for hosts that place the caret themselves
 //   VERSION
@@ -24,7 +24,7 @@ import { EditorView, keymap, Decoration, ViewPlugin } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { efConfig, coarsePointer } from "./core/config.js";
 import { preview, focusState, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo } from "./core/preview.js";
-import { editKeys, keyAfterSyllable, taskShorthandHandler, taskCloseHandler, caretPastMarker, caretStop, toggleFormat } from "./core/keys.js";
+import { editKeys, keyAfterSyllable, taskShorthandHandler, taskCloseHandler, caretPastMarker, breakFormats, joinFormats, caretStop, toggleFormat } from "./core/keys.js";
 import { pasteTables, releaseTable } from "./core/table.js";
 import { editFrameTheme } from "./core/theme.js";
 import { lineFolds, refreshFolds, openFolds } from "./core/folds.js";
@@ -53,7 +53,7 @@ function lineSeparatorFor(doc) {
 /**
  * Build an EditorState with every EditFrame extension.
  * @param {string} doc
- * @param {object} [options] same as createEditor (presets, onLinkClick, openButton, readOnly, raw, ariaLabel, folds, extensions, onChange)
+ * @param {object} [options] same as createEditor (presets, onLinkClick, lineHead, openButton, readOnly, raw, ariaLabel, folds, extensions, onChange)
  */
 export function createState(doc, options = {}, slots = { preview: new Compartment(), readOnly: new Compartment() }) {
   const text = String(doc ?? "");
@@ -69,6 +69,8 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       taskShorthandHandler,
       taskCloseHandler,
       caretPastMarker,
+      breakFormats,
+      joinFormats,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorView.lineWrapping,
       threeFingerUndo,
@@ -77,7 +79,7 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       // leaves the caret where WebKit thinks it is - letters ended up in the wrong place.
       EditorView.contentAttributes.of({ spellcheck: "false", autocorrect: "off", autocapitalize: "off", "aria-label": options.ariaLabel || "본문" }),
       // The host's own link handler runs before preset handlers.
-      efConfig.of({ onLinkClick: options.onLinkClick, openButton: typeof options.openButton === "boolean" ? options.openButton : coarsePointer() }),
+      efConfig.of({ onLinkClick: options.onLinkClick, lineHead: options.lineHead, openButton: typeof options.openButton === "boolean" ? options.openButton : coarsePointer() }),
       ...presets.map((p) => efConfig.of(p)),
       slots.preview.of(options.raw ? [] : LIVE),
       slots.readOnly.of(readOnlyExt(!!options.readOnly)),
@@ -108,6 +110,9 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
  * @param {(info: { type: string, href: string|null, id: string|null, event: MouseEvent }) => boolean|void} [options.onLinkClick]
  *        Ctrl/⌘-click on a link (any click when read-only). Return false to fall back to the default
  *        (http/https opens in a new tab). The 「열기 ↗」 button goes through the same handler.
+ * @param {(text: string, from: number, state: EditorState) => number} [options.lineHead]
+ *        how many characters at the start of a line are the host's own, such as a time stamp it reads back (marker included; 0: none).
+ *        Formats leave them out unless only they are selected.
  * @param {boolean}  [options.openButton]    show a small 「열기 ↗」 button next to the link or note chip the
  *        caret is in (never while typing or composing). Default: on for touch screens (pointer: coarse).
  * @param {string}   [options.ariaLabel="본문"]
