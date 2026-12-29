@@ -21,9 +21,48 @@ const FENCE_RE = /^[ \t]*(```|~~~)/;
 
 const URL_RE = /https?:\/\/[^\s<>()\[\]"'`]+/g;
 
+// ---------- bold ----------
+// Rows of stars are paired as markdown pairs them, so that the preview and a rendered page agree: by what is on either side a row can
+// open, close, both or neither, and a closing one takes the nearest open one. The rest is text: `010-12**-34**`, `one**, two**`,
+// `**kwargs **one**`. (A regular expression took the first `**` it found, and hid stars that hide digits.)
+const HANGUL = /[\u3131-\ud7a3]/, SIGN = /[\p{P}\p{S}]/u;
+// Particles are written right behind a Hangul word, so next to one a row may also stand between a sign and a letter: `**숙소(예약)**는`,
+// `오늘**(내일)**`. But in front of these the stars hide letters or point to a note: `one**, two**`, `이**(1), 저**(2)`.
+const AFTER_WORD = /^(?:[,.:;!?)\]}>」』〉》”’…·、。/]|\([^*()]*\)[^*\u3131-\ud7a3]+[\u3131-\ud7a3]+\*\*+\()/;
+const OPENING_SIGN = /[([{<「『〈《“‘]/;
+export function starSides(text, from, to) {
+  const before = /[^]?$/u.exec(text.slice(Math.max(0, from - 2), from))[0] || " ", after = String.fromCodePoint(text.codePointAt(to) ?? 32); // an emoji is two units
+  const space = (c) => /\s/.test(c), sign = (c) => SIGN.test(c), word = (c) => !space(c) && !sign(c);
+  return {
+    opens: !space(after) && (!sign(after) || !word(before) || (to - from < 4 && HANGUL.test(before) && !AFTER_WORD.test(text.slice(to)))),
+    closes: !space(before) && (!sign(before) || !word(after) || (HANGUL.test(after) && !OPENING_SIGN.test(before) && text[from - 2] !== "*")),
+  };
+}
+// `taken`: code, links, addresses. Stars in them are not marks, except in the text of a link, among themselves.
+function boldPairs(text, taken) {
+  const pairs = [], open = [];
+  if (!text.includes("**")) return pairs;
+  for (const m of text.matchAll(/\\.|\*\*+/g)) {
+    if (m[0][0] === "\\") continue;
+    let from = m.index;
+    const to = from + m[0].length, n = m[0].length, link = taken.find((t) => t.from < to && from < t.to);
+    if (link && !(link.type === "mdlink" && !link.image && link.hide[0][1] <= from && to <= link.hide[1][0])) continue;
+    const { opens, closes } = starSides(text, from, to);
+    for (let i = closes ? open.length - 1 : -1; i >= 0 && to - from > 1; i--) {
+      const o = open[i];
+      if (o.link !== link || ((o.both || opens) && (o.n + n) % 3 === 0 && n % 3)) continue; // the rule of three: `**one****two**` is one piece
+      open.length = i + 1; // those in between are text
+      for (; to - from > 1 && o.to - o.from > 1; from += 2, o.to -= 2) pairs.push({ type: "bold", from: o.to - 2, to: from + 2, hide: [[o.to - 2, o.to], [from, from + 2]] });
+    }
+    if (opens && to - from > 1) open.push({ from, to, n, both: closes, link });
+  }
+  return pairs;
+}
+
 // Core inline rules, in priority order. `exclusive` rules may not overlap anything already taken
 // (nothing is parsed inside a code span or a link target). Product presets are inserted after `code`.
 //   parts(m) → { hide: [[a, b], …] (offsets relative to m.index), ...extra fields }
+//   find(text, taken) → the elements themselves, for what `re` and `parts` cannot tell
 const CODE_RULE = {
   type: "code", exclusive: true, opaque: true, re: /(`+)([^`\n]*?[^`\n])\1(?!`)/g,
   parts: (m) => ({ hide: [[0, m[1].length], [m[0].length - m[1].length, m[0].length]] }),
@@ -37,7 +76,7 @@ const CORE_RULES_AFTER_PRESETS = [
     },
   },
   { type: "url", exclusive: true, re: URL_RE, url: true },
-  { type: "bold", re: /\*\*(?=\S)(.*?\S)\*\*/g, parts: (m) => ({ hide: [[0, 2], [m[0].length - 2, m[0].length]] }) },
+  { type: "bold", find: boldPairs },
   { type: "bold", re: /(?<![\p{L}\p{N}_])__(?=\S)(.*?\S)__(?![\p{L}\p{N}_])/gu, parts: (m) => ({ hide: [[0, 2], [m[0].length - 2, m[0].length]] }) },
   { type: "underline", re: /<u>(.+?)<\/u>/g, parts: (m) => ({ hide: [[0, 3], [m[0].length - 4, m[0].length]] }) },
   // One or two tildes, as GFM and marked (`del: /^(~~?)(?=[^\s~])([\s\S]*?[^\s~])\1(?=[^~]|$)/`) — a host that
@@ -152,6 +191,7 @@ export function createScanner({ rules = [], alwaysHide = [] } = {}) {
     };
 
     for (const rule of ordered) {
+      if (rule.find) { for (const el of rule.find(s, taken)) add(el); continue; }
       rule.re.lastIndex = 0;
       for (const m of s.matchAll(rule.re)) {
         let el;

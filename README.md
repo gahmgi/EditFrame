@@ -11,7 +11,7 @@
 > tables with editable cells and a row/column menu), turns tables pasted from spreadsheets or web pages
 > into GFM, offers a tap-to-open button for links on touch screens, is built around Korean IME safety on
 > iOS Safari and Windows Chrome, and takes product-specific inline syntax through presets. Ships as one ESM file with CodeMirror bundled
-> (`dist/editframe.mjs`, ~325 KB raw / ~107 KB gzip). MIT.
+> (`dist/editframe.mjs`, ~328 KB raw / ~109 KB gzip). MIT.
 
 ## 무엇을 하나
 
@@ -24,10 +24,17 @@
 - **표 붙여 넣기** — 엑셀·Numbers·구글 시트·웹 페이지의 표를 붙이면 GFM 표가 됩니다(병합 칸은 값을 줄마다 적어 풂).
   클립보드에 표 하나만 있을 때만 바꿉니다. 표 앞뒤에 글이 있거나 표가 둘 이상이면, 코드 블록 안이거나 Ctrl/⌘+Shift+V(서식 없이 붙여 넣기)면 그대로 붙습니다.
 - **서식 단축키** — Ctrl/⌘+B 굵게(`**`), Ctrl/⌘+U 밑줄(`<u>`), Alt+Shift+5 취소선(`~~`, 구글 문서와 같은 키).
-  화면에 보이는 글자를 기준으로, 고른 글자에 모두 걸려 있으면 풀고 아니면 모두 겁니다. 양 끝의 빈칸·줄바꿈과 줄머리 기호는 빼고,
-  여러 줄은 줄마다 겁니다(제목은 그 줄만 골랐을 때). 코드 블록·표·구분선·접힌 줄은 그대로 둡니다. 짝을 잃은 기호가 남은 줄(`**우유`)은
-  골라서 다시 누르면 온전해집니다. 아무것도 고르지 않고 누르면 켠 채로 이어 쓰고, 다시 누르거나 엔터를 치면 끝납니다.
-  커서가 낱말 가운데면 그 낱말에 겁니다. 앱의 도구 단추는 `toggleFormat(view, kind)` 로 같은 명령을 부릅니다.
+  앱의 도구 단추는 `toggleFormat(view, kind)` 로 같은 명령을 부릅니다.
+  - 화면에 보이는 글자를 기준으로, 고른 글자에 모두 걸려 있으면 풀고 아니면 모두 겁니다. 양 끝의 빈칸·줄바꿈과 줄머리 기호는 뺍니다.
+    앱이 줄 앞에 두는 것(시각 등)은 `lineHead` 로 알려 주면 뺍니다.
+  - 여러 줄은 줄마다 겁니다(제목은 그 줄만 골랐을 때). 코드 블록·표·구분선·접힌 줄은 그대로 둡니다.
+  - 아무것도 고르지 않고 누르면 켠 채로 이어 쓰고, 다시 누르거나 엔터를 치면 끝납니다. 커서가 이미 걸린 구절 안이면 그 구절을 풀고,
+    낱말 가운데면 그 낱말에 겁니다. 취소선은 줄 맨 앞에서 켤 수 없습니다(`~~~~` 는 코드 블록의 시작).
+  - 짝을 잃은 기호가 남은 줄(`**우유`)은 골라서 다시 누르면 온전해집니다. 고른 글자 바로 옆의 `**` 는 짝으로 씁니다.
+    서식 둘이 섞여 깨진 줄은 다 고치지 못할 수 있습니다.
+- **글자로 보는 별표** - `010-12**-34**`, `우유**, 빵**`, `2 ** 3`, `010-****-1234` 의 별표는 기호가 아니라 글자라서 그대로 보입니다.
+  짝은 마크다운 표준대로 짓고, 한글에 바로 붙은 굵게(`**숙소(예약)**는`)만 더 넓게 봅니다. 보기 화면을 따로 그리는 앱은 같은 규칙을 써야 두 화면이 같아집니다
+  (`core/marks.js` `starSides`).
 - **한글 입력 안전장치** — 글자를 입력하는 동안에는 화면 장식을 다시 그리지 않습니다(조합 이벤트가 없는 iOS 경로 포함).
   글자를 끝내며 누른 키(탭·엔터)는 편집기가 받아 바로 그립니다.
   자세한 규칙은 [CLAUDE.md](CLAUDE.md) 「iOS IME」.
@@ -126,7 +133,7 @@ const myPreset = {
 
 ## 크기
 
-`dist/editframe.mjs`: **325.1 KB**(압축 전) / **107.5 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
+`dist/editframe.mjs`: **327.7 KB**(압축 전) / **108.7 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
 
 ## 개발
 

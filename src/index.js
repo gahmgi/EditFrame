@@ -41,7 +41,7 @@ export { refreshFolds, openFolds };
 export const VERSION = "0.1.0";
 
 // Live preview pieces: decorations + IME guard + checkbox/link clicks + base theme.
-const LIVE = [focusState, preview, compositionWatch, clickHandlers, editFrameTheme];
+const LIVE = [focusState, preview, compositionWatch, clickHandlers, breakFormats, joinFormats, editFrameTheme];
 const readOnlyExt = (on) => (on ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
 
 // CodeMirror splits lines on \r\n, \r and \n and joins with \n unless told otherwise. A document that
@@ -69,8 +69,6 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       taskShorthandHandler,
       taskCloseHandler,
       caretPastMarker,
-      breakFormats,
-      joinFormats,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorView.lineWrapping,
       threeFingerUndo,

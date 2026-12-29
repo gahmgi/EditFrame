@@ -71,7 +71,7 @@ test("bold keeps its behaviour after sharing the helper", () => {
   assert.equal(pressed("**가나다**", 2, 5), "가나다");
   assert.equal(pressed("가", 0, 1, "underline"), "<u>가</u>");
   assert.equal(pressed("a ** b", 0, 6), "**a ** b**", "stars with spaces around them are text");
-  assert.equal(pressed("2**3", 0, 4), null, "so are stars between two words, and nothing can be bold around them");
+  assert.equal(pressed("2**3", 0, 4), "**2******3**", "so are stars between two words: the bold goes around them");
 });
 
 test("where the marks go: next to letters, never between punctuation and a word, around another format when they can", () => {
@@ -107,6 +107,72 @@ test("what stood between two pieces of the same format comes off: they become on
   assert.equal(on("[one](http://a.b)**[two](http://a.b)**", "two"), "[one](http://a.b)[two](http://a.b)");
   const line = "~~one~~**~~two~~**", r = caretFormat(line, line.indexOf("wo"), "bold");
   assert.deepEqual([apply(line, r.edits), r.at], ["~~onetwo~~", 6], "a caret in the word");
+});
+
+test("italics: bold goes on and comes off again", () => {
+  for (const line of ["*하나 둘*", "_하나 둘_"]) for (const [a, b] of [[1, 5], [0, 7]]) {
+    const on = press(line, a, b);
+    assert.equal(on.line, `**${line}**`);
+    assert.equal(pressed(on.line, ...on.sel), line, "the star left next to `**` is not a letter");
+  }
+  assert.equal(pressed("***하나 둘***", 0, 11), "*하나 둘*");
+});
+
+test("stars that may be text stay on the screen", () => {
+  const whole = (line, want) => {
+    const on = press(line, 0, line.length);
+    assert.equal(on?.line ?? null, want);
+    if (on) assert.equal(pressed(on.line, ...on.sel), line, "and the text comes back");
+  };
+  whole("하나** 둘 셋", "**하나**** **둘 셋**"); // a note, or letters hidden: the marks go around them
+  whole("끝자리 ****", "**끝자리** ****");
+  whole("번호 010-****", "**번호 010-******");
+  whole("010-****-1234", "**010-******-**1234**");
+  whole("별 *** 셋", "**별** *** **셋**");
+  whole("*** 하나", "*** **하나**");
+  whole("19**년 봄", "**19******년 봄**");
+  whole("하나**2 셋", "**하나******2 셋**");
+  whole("가**나 다", "**가******나 다**");
+  whole("하나**, 둘**, 셋", "**하나****, **둘****, **셋**"); // the comma goes with the stars: in one row nobody could tell which are which
+  whole("010-12**-34** 메모", "**010-12****-**34**** **메모**");
+  whole("010-**34-**78", "**010**-****34**-****78**");
+  whole("1234-****-****-5678", "**1234-******-****-**5678**");
+  whole("하나**(1), 둘**(2) 셋", "**하나****(**1), 둘****(**2) 셋**");
+  assert.equal(pressed("하나** 둘 셋", 5, 6), "하나** **둘** 셋");
+  assert.equal(pressed("하나** 둘 셋", 0, 2), "**하나** 둘 셋", "unless they are right next to the letters picked");
+  assert.equal(pressed("ab**cd 끝", 4, 6), "ab**cd** 끝");
+  assert.equal(pressed("하나~~ 둘 셋", 0, 8, "strike"), null, "no two marks fit next to tildes");
+  assert.equal(pressed("하나</u> 둘 셋", 0, 10, "underline"), "<u>하나 둘 셋</u>", "a tag is never text");
+  assert.equal(pressed("가**(나)", 3, 6), "가**(나)**", "stars right in front of the letters picked are their marks");
+  assert.equal(pressed("하나**, 둘 **셋", 0, 11), "**하나****, **둘 셋**", "the second one was opened, the first was not");
+  whole("별점*****", "**별점*******");
+  whole("서버****12", "**서버********12**");
+  whole("gil***", "**gil*****");
+  whole("***12 셋", "*****12 셋**");
+  assert.equal(pressed("별점**** 넷", 0, 8), "**별점 넷**", "an even row behind a Hangul letter is what a shortcut left there");
+  // Whatever is selected around a row that stays, it is there after one press, and so is the whole line after two.
+  for (const row of ["****", "***", "*****"]) for (const line of [`번호 010-${row} 확인`, `하나 ${row} 둘 셋`, `(${row}) 하나`, `12-${row}-34 둘`, `**하나** ${row} 둘`]) for (const kind of KINDS) {
+    const at = line.indexOf(row, line.startsWith("**") ? 6 : 0), shown = (s) => screen(s).map((x) => x.c).join("");
+    for (let a = 0; a < line.length; a++) for (let b = a + 1; b <= line.length; b++) {
+      if ((a > at && a < at + row.length) || (b > at && b < at + row.length) || cutsMark(line, a) || cutsMark(line, b)) continue;
+      const one = press(line, a, b, kind);
+      if (!one) continue;
+      assert.equal(shown(one.line), shown(line), JSON.stringify([kind, line, line.slice(a, b), one.line]));
+      const two = pressed(one.line, ...one.sel, kind);
+      if (!line.startsWith("**")) assert.equal(two, line, JSON.stringify([kind, line.slice(a, b), one.line]));
+    }
+  }
+});
+
+test("a selection the marks cannot cover to its very ends is still switched on and off", () => {
+  const on = press("표(2) 사기(내일).", 1, 7); // stars in front of this `(` point to a note
+  assert.equal(on.line, "표(**2) 사기**(내일).");
+  assert.equal(pressed(on.line, ...on.sel), "표(2) 사기(내일).");
+  const cut = press("가격 ~~100~~200", 0, 8); // nor can they stand between `~~` and a digit
+  assert.equal(cut.line, "**가격** ~~**100**~~200");
+  assert.equal(pressed(cut.line, ...cut.sel), "가격 ~~100~~200");
+  assert.equal(pressed("가격 ~~100~~원", 0, 8), "**가격 ~~100~~**원");
+  assert.equal(pressed("2~~100~~ 원", 3, 10), "2~~**100**~~ **원**");
 });
 
 test("code, addresses and links take a format as a whole", () => {
@@ -154,6 +220,7 @@ const bare = (shown) => (shown.map((x) => x.c).join("").match(/\*\*|~~|<\/?u>/g)
 const plain = (s) => s.replace(/\*\*|~~|<\/?u>/g, "");
 const isWord = (x) => x.word;
 // Checks one press against the screen before it, and a second one against the first. Returns whether anything changed.
+let stuck = 0; // went on and does not come off: `**one.**<u>two</u>` needs its `<u>`
 function check(text, from, to, kind) {
   const why = (r) => JSON.stringify([kind, text.slice(0, from) + "[" + text.slice(from, to) + "]" + text.slice(to), r?.line]);
   const before = screen(text), words = before.filter((x) => from <= x.i && x.i < to && isWord(x)), one = press(text, from, to, kind);
@@ -163,12 +230,14 @@ function check(text, from, to, kind) {
   assert.ok(bare(after) <= bare(before), `no new mark shows: ${why(one)}`);
   const got = after.filter((x) => inside(x) && isWord(x)), on = got.filter((x) => x.on.includes(kind)).length;
   assert.ok(got.length >= words.length && (on === 0 || on === got.length), `the selected letters look the same: ${why(one)}`);
+  assert.equal(plain(after.map((x) => x.c).join("")), plain(before.map((x) => x.c).join("")), `the line reads the same: ${why(one)}`);
   if (words.some((x) => !x.on.includes(kind))) assert.ok(on, `letters without it get it: ${why(one)}`);
   // Everything else is drawn as it was.
   const rest = (shown, skip) => shown.filter(isWord).map((x) => x.c + x.on.filter((k) => k !== kind) + (skip(x) ? "" : x.on.includes(kind))).join(" ");
   const lead = after.filter((x) => isWord(x) && x.i < one.sel[0]).length, seen = before.filter(isWord), picked = new Set(seen.slice(lead, lead + got.length));
   assert.equal(rest(after, inside), rest(before, (x) => picked.has(x)), `the other letters stay as they are: ${why(one)}`);
   const two = press(one.line, ...one.sel, kind);
+  if (on && !two) stuck++;
   if (two && got.length) assert.equal(screen(two.line).some((x) => two.sel[0] <= x.i && x.i < two.sel[1] && isWord(x) && x.on.includes(kind)), !on, `a second press is the opposite: ${why(two)}`);
   return true;
 }
@@ -186,6 +255,7 @@ test("whatever is selected in a line with marks in it: the letters picked change
     if (cutsMark(text, a) || cutsMark(text, b)) continue;
     if (!check(text, a, b, kind)) assert.ok(!/[가-힣]/.test(plain(text.slice(a, b))), `letters are selected: ${JSON.stringify([text, text.slice(a, b), kind])}`);
   }
+  assert.equal(stuck, 0);
 });
 
 test("random lines: a press, a caret or a break never changes a letter or leaves a mark bare", () => {
@@ -213,7 +283,7 @@ test("random lines: a press, a caret or a break never changes a letter or leaves
     if (c) assert.equal(plain(apply(text, c.edits)), plain(text), JSON.stringify([text, at, kind]));
     if (broke) assert.equal(plain(broke.left) + plain(broke.right), plain(text), JSON.stringify([text, at]));
   }
-  assert.ok(changed > 5000, `${changed} presses changed something`);
+  assert.ok(changed > 5000 && stuck < changed / 200, `${changed} presses changed something, ${stuck} could not be taken back`);
 });
 
 // ---------- the command the keys and buttons use ----------
@@ -321,6 +391,11 @@ test("lines the old command broke become whole again", () => {
     ["**1. 숙소\n**2. 표", "1. **숙소**\n2. **표**"],
     ["- **장보기 **", "- **장보기** "],
     ["- 오늘 **우유\n- 빵**", "- **오늘 우유**\n- **빵**"],
+    ["**  - 우유\n** **  1. 빵", "  - **우유**\n   1. **빵**"],
+    ["- 우유 확인**하기\n숙소 정**하고 표** 사기", "- **우유 확인하기**\n**숙소 정하고 표 사기**"],
+    ["우유** 두 개 **사기", "**우유 두 개 사기**"],
+    ["**우유 **두 개", "**우유 두 개**"],
+    ["- **우유** 두 개****", "- **우유 두 개**"],
   ]) {
     const e = editor(doc, 0, doc.length);
     assert.ok(e.press());
@@ -334,6 +409,9 @@ test("lines the old command broke become whole again", () => {
   assert.equal(pressed("**장보기 ** 목록", 2, 5), "**장보기**  목록");
   assert.equal(pressed("목록**우유 사기", 4, 9), "목록**우유 사기**", "a mark right behind a word");
   assert.equal(pressed("**우유 두 개**", 0, 4), "우유 **두 개**", "the other half is further on: that is a whole pair");
+  assert.equal(pressed("우유** 두 개 **사기", 5, 8), "우유 **두 개** 사기");
+  assert.equal(pressed("우유**와 빵사기", 8, 9), "우유와 빵사**기**", "a mark left in a word goes when it is in the way");
+  assert.equal(pressed("**우유******", 0, 10), "우유", "an empty pair behind the bold is not text");
 });
 
 test("a caret: an empty pair to type into, also in an empty first line", () => {
@@ -434,6 +512,12 @@ test("typed into an empty pair: a second press ends the bold instead of adding a
   assert.equal(await typed("|", "B", "우유", "B", "B", " 두 개"), "**우유 두 개|**", "and a third goes back in");
   assert.equal(await typed("**우|유** 빵", "B"), "우|유 빵", "inside the word the format comes off");
   assert.equal(await typed("**우유|", "B"), "**우유**|", "a mark that was never closed is closed");
+  assert.equal(await typed("|**우유** 빵", "B"), "**|우유** 빵", "right in front of it: into it");
+  assert.equal(await typed("우유**와 빵 |", "B"), "우유**와 빵 **|**", "stars behind a word were never opened");
+  assert.equal(await typed("**우유 ** 두 개|", "B"), "**우유 ** 두 개**|**", "nor is this one still open");
+  assert.equal(await typed("하나**, 둘 |", "B"), "하나**, 둘 **|**");
+  assert.equal(await typed("one|", "B", "B"), "one|", "an empty pair behind a word goes again");
+  assert.equal(await typed("---|", "B"), "---|", "a rule stays a rule");
 });
 
 test("a caret in the middle of a word or of code: all of it", async () => {
@@ -441,6 +525,7 @@ test("a caret in the middle of a word or of code: all of it", async () => {
   assert.equal(await typed("장보|기 목록", "B", "B"), "장보|기 목록");
   assert.equal(await typed("먼저 `npm| test`", "B"), "먼저 **`npm| test`**");
   assert.equal(await typed("먼저 **`npm| test`**", "B"), "먼저 `npm| test`");
+  assert.equal(await typed("**먼저 `npm| test` 하기**", "B"), "먼저 `npm| test` 하기", "inside bold it comes off");
 });
 
 test("Enter inside bold: whole marks on both lines, one undo", async () => {
@@ -451,10 +536,39 @@ test("Enter inside bold: whole marks on both lines, one undo", async () => {
   assert.equal(await typed("- **|우유**", "\n"), "- \n- |**우유**", "in front of the word the mark moves along");
   assert.equal(await typed("- **~~우유|~~** 빵", "\n"), "- **~~우유~~**\n- | 빵", "one format in another");
   assert.equal(await typed("- <u>우유|빵</u>", "\n"), "- <u>우유</u>\n- |<u>빵</u>");
+  assert.equal(await typed("우유~~, 빵|과 잼~~", "\n"), "우유~~, 빵~~\n|~~과 잼~~", "tildes open in front of a comma, stars do not");
   assert.equal(await typed("- **우유|빵**", "\n", "undo"), "- **우유|빵**");
   assert.equal(await typed("a **b** 우|유 **c**", "\n"), "a **b** 우\n|유 **c**", "between two bold words nothing is added");
   assert.equal(await typed("```\n**우|유**\n```", "\n"), "```\n**우\n|유**\n```", "code stays as typed");
   assert.equal(await typed("2 ** 3 | ** 4", "\n"), "2 ** 3 \n|** 4", "stars that are not marks");
+  assert.equal(await typed("하나**, 둘| 셋**", "\n"), "하나**, 둘\n|셋**");
+  assert.equal(await typed("하나**(1), 둘|셋**(2)", "\n"), "하나**(1), 둘\n|셋**(2)");
+  assert.equal(await typed("010-12**-3|4**", "\n"), "010-12**-3\n|4**");
+  assert.equal(await typed("먼저 `**a|b**` 끝", "\n"), "먼저 `**a\n|b**` 끝", "nor are those in code");
+});
+
+test("the line break of a format touches nothing but the marks", () => {
+  const e = editor("**우유빵** 끝", 4), at = (tr) => { const out = []; tr.changes.iterChanges((a, b, _, __, t) => out.push([a, b, t.toString()])); return out; };
+  assert.deepEqual(at(e.view.state.update({ changes: { from: 4, insert: "\n" }, userEvent: "input" })), [[4, 4, "**\n**"]], "positions kept elsewhere stay where they are");
+  assert.deepEqual(at(e.view.state.update({ changes: { from: 4, insert: "x\ny" }, userEvent: "input" })), [[4, 4, "x\ny"]], "text with a line break in it is not Enter");
+  const two = editor("**가** **나**", 5);
+  two.view.dispatch({ changes: { from: 5, to: 6 }, userEvent: "input.host" });
+  assert.equal(two.doc, "**가****나**", "nor is a host's edit a Backspace");
+});
+
+test("Enter over a selection inside formats: whole marks on both sides, also from one line to another", async () => {
+  const over = (doc, a, b) => { const e = editor(doc, a, b); insertNewlineAndIndent(e.view); return e.doc; };
+  assert.equal(over("**우유 두 개**", 4, 5), "**우유**\n**두 개**");
+  assert.equal(over("**우유 두 개**\n**빵 한 개**", 4, 15), "**우유**\n**한 개**");
+  assert.equal(over("**우유 두 개**\n빵 한 개", 4, 13), "**우유**\n한 개");
+  assert.equal(over("우유 두 개\n**빵 한 개**", 2, 11), "우유\n**한 개**");
+  assert.equal(over("```\n**우유\n두 개**\n```", 6, 9), "```\n**\n두 개**\n```", "code stays as typed");
+});
+
+test("in raw view the marks are plain text: Enter and Backspace leave them alone", () => {
+  const raw = (doc, at, run) => { const e = editor(doc, at, at, { raw: true }); run(e.view); return e.doc; };
+  assert.equal(raw("**우유빵**", 4, insertNewlineAndIndent), "**우유\n빵**");
+  assert.equal(raw("**가** **나**", 6, deleteCharBackward), "**가****나**");
 });
 
 test("Backspace after that Enter: one bold phrase again", async () => {
@@ -464,6 +578,7 @@ test("Backspace after that Enter: one bold phrase again", async () => {
   assert.equal(await typed("**우유** |**빵**", "<"), "**우유|빵**", "the space between two bold words");
   assert.equal(await typed("**우유** |**빵**", "<", "undo"), "**우유** |**빵**");
   assert.equal(await typed("**우유** |~~빵~~", "<"), "**우유**|~~빵~~", "two different ones stay apart");
+  assert.equal(await typed("**우유** |****", "<"), "**우유**|****", "nothing in there to become one with");
   assert.equal(await typed("```\n**가** |**나**\n```", "<"), "```\n**가**|**나**\n```", "code stays as typed");
 });
 

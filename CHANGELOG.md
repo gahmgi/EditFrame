@@ -10,13 +10,17 @@
   - Spaces, line breaks and the line marker stay outside, and each line is formatted on its own. Headings only when
     nothing else is selected with them. Code spans and chips take a format as a whole. Code blocks, tables, rules and
     lines folded away are left alone.
-  - A line that was broken before (`**milk`, `**- milk `, `- **milk **`) becomes whole when it is selected and pressed.
+  - A line that was broken before (`**milk`, `**- milk `, `- **milk **`) becomes whole when it is selected and pressed. The
+    stars right next to the selection are used as its pair. Two formats broken together may leave a mark behind.
+  - Stars that are text stay: `010-****-1234`, `one**, two**`, `2 ** 3`. So does a row of three or more that pairs with
+    nothing, unless it is the empty pairs the old shortcut left behind a Hangul word (`**one******`).
   - What stood between two pieces of a format comes off: they become one. `**one**~~**two**~~` without the strike is
     `**onetwo**`; `****` in the middle of a word is not a mark in markdown.
   - A result that would not be drawn as meant is not applied (`core/format.js` `formatEdits`).
 - With nothing selected, the shortcut starts a format to type into, and a second press ends it; it used to add a pair
-  (`**word****`). A space typed last goes outside. In the middle of a word it is the word. Enter inside a format leaves
-  whole marks on both lines, and Backspace joins them again (`caretFormat`, `breakMarks`, `joinMarks`).
+  (`**word****`). A space typed last goes outside. In the middle of a word it is the word, and inside a format
+  the whole format comes off. Enter inside a format, or over a selection that ends in one, gives each line marks of its own,
+  and Backspace joins them again (`caretFormat`, `breakMarks`, `joinMarks`). In raw view neither key touches the marks.
 - New export `toggleFormat(view, kind)`: the shortcut's own command, for a host's toolbar buttons, so that the two cannot
   drift apart. `false` when it could do nothing. It replaces `formatStart` in `core/keys.js` (never exported).
 - New option `lineHead(text, from, state)`: what the host keeps at the start of a line (a time stamp) stays outside formats.
@@ -24,11 +28,14 @@
   once instead of 300 ms later. Safari on a Mac: that first key was skipped, so Tab left the editor and Enter broke the
   list off. Other browsers: a Tab pressed while the syllable is open keeps the focus and indents once
   (`core/keys.js` `keyAfterSyllable`, `core/preview.js` `isCommand`). Typing itself is drawn as before.
+- Bold is paired as markdown pairs it (`core/marks.js` `boldPairs`), not by the first `**` found: `010-12**-34**` and
+  `one**, two**` hid their stars and showed bold, a rendered page did not. Next to Hangul, where particles are written right
+  behind a word, a mark may also stand between a sign and a letter: `**one(two)**` followed by a particle.
 - Marks around a whole code span are drawn: `**use `npm` here**` kept its raw `**`. A bare address ends before the marks
   around it (`**see https://a.b**`), as in GFM.
 - `scripts/replay-traces.mjs` checks these keys, bold on whole lines and typed into, and Safari's key order (Chrome under
   Safari's name). It runs on a Mac too.
-- `dist/editframe.mjs` 325.1 KB raw / 107.5 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
+- `dist/editframe.mjs` 327.7 KB raw / 108.7 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
 
 ## Unreleased - 2026-12-28
 

@@ -6,85 +6,135 @@
 // it covers, the selection is added to them or taken away, and the marks are written around the result. A result that would not be drawn
 // as meant is not applied: no change beats damage.
 
-import { scanLine, isFence } from "./marks.js";
+import { scanLine, scanBlock, isFence, starSides } from "./marks.js";
 
 const MARKS = { bold: ["**", "**"], strike: ["~~", "~~"], underline: ["<u>", "</u>"] };
 export const isFormat = (kind) => Object.hasOwn(MARKS, kind);
 // Which one goes inside when two cover the same letters. `**` is only bold with a letter next to it, so `<u>` and `~~` stay outside.
 const RANK = { italic: 0, bold: 1, strike: 2, underline: 3 };
 const TOKEN_RE = /(`+)(?:[^`\n]*?[^`\n])\1(?!`)|\\.|\*\*|~~|<\/?u>/g; // a code span and an escaped character are skipped whole
-const WORD = /[\p{L}\p{N}]/u, PUNCTUATION = /[\p{P}\p{S}]/u, HANGUL = /[\u3131-\ud7a3]/;
-// Stars behind a word and in front of one of these open nothing: `one**, two**` hides letters or points to notes.
-const SEPARATOR = /[,.:;!?)\]}>」』〉》”’…·、。/]/;
+const WORD = /[\p{L}\p{N}]/u, HANGUL = /[\u3131-\ud7a3]/;
 const wordAt = (text, i) => WORD.test(text[i] || "");
-// Markdown reads no bold in `**a (b)**2`: a mark cannot stand between punctuation and a word. Hangul is let off - its particles are written
-// right behind the word (`**숙소(예약)**는`), and the preview draws it; a host's own view has to allow for it.
-const wedged = (text, mark, word) => PUNCTUATION.test(text[mark] || "") && wordAt(text, word) && !HANGUL.test(text[word]);
+// The row of stars around position `i`: [i, i) when there is none.
+function starsAt(text, i) {
+  let from = i, to = i;
+  while (text[from - 1] === "*") from--;
+  while (text[to] === "*") to++;
+  return [from, to];
+}
 const LETTER = 0, BLANK = 1, MARK = 2;
+// Marks in front of a list or heading marker: `**- milk`, `**  - milk`, `</u>**- milk`. A selection that reached the next line used to
+// leave them there.
+const LEAD = /^(?:\s*(?:\*\*|~~|<\/?u>))+(?![*~])/;
+// The row of stars (or tildes) at `i` when it is no mark { from, to, empty }: three or more are text (`010-****`). But `empty` pairs behind
+// a Hangul letter, or behind a format that ends with one, are what the shortcut used to leave when the bold was to end (`**one******`).
+function rowAt(text, hidden, i) {
+  let from = i, to = i;
+  while (text[from - 1] === text[i] && !hidden[from - 1]) from--;
+  while (text[to] === text[i] && !hidden[to]) to++;
+  if (to - from < 3) return null;
+  let before = from - 1, after = to; // the letters on either side, past hidden marks
+  while (hidden[before]) before--;
+  while (hidden[after]) after++;
+  return { from, to, empty: (to - from) % 2 === 0 && HANGUL.test(text[before]) && !/[\w-]/.test(text[after] || "") };
+}
 
 // ---------- a line as it is drawn ----------
 //   sort     per character: a letter, a mark, or a blank - what a format never ends on (space, picture, sync marker, stray mark)
 //   hidden   per character: 1 = a mark that is not on the screen
 //   pairs    formats and link brackets { type, from, a, b, to }: marks at [from, a) and [b, to)
 //   solids   code, addresses, chips { from, to }: they take a format as a whole or not at all
+//   led      where the marks in front of a list marker end, or 0
 //   halves   marks of `kind` that pair with nothing { from, to, span? } - what a line broken in two leaves (`**milk`, `milk**`) - or that
-//            miss each other by a space (`**milk **`, `span` = both). Stars between two words or two spaces are text (`2**3`, `2 ** 3`).
-//   strays   those between two words: text, unless the letters right next to them get the format
+//            miss each other by a space (`**milk **`, `buy** milk **now`, `span` = both). They go.
+//   strays   those that are as likely text { from, to }: between two words (`2**3`), or behind a word with more to come (`one** two` hides
+//            letters or points to a note). They stay on the screen, unless the letters right next to them get the format. `split`: in the
+//            middle of a Hangul word, where a selection used to leave them - these go with the letters around them. `row`: they never go.
 function readLine(text, kind, scan) {
   const { inline, ops } = scan(text), sort = new Uint8Array(text.length), hidden = new Uint8Array(text.length);
-  const pairs = [], solids = [], halves = [], strays = [];
+  const pairs = [], solids = [], halves = [], strays = [], lead = LEAD.exec(text)?.[0].length || 0, led = scanBlock(text.slice(lead)) ? lead : 0;
   for (let i = 0; i < text.length; i++) if (/\s/.test(text[i])) sort[i] = BLANK;
   for (const el of inline) {
+    if (el.type === "bold") { // markdown reads bold in `1234-****-****-5678` too. Those stars are text here: a press must not take them out
+      const [x, y] = starsAt(text, el.from);
+      if (y - x > 3 && !wordAt(text, y)) continue;
+    }
     if (el.type in RANK || (el.type === "mdlink" && !el.image)) pairs.push({ type: el.type, from: el.from, a: el.hide[0][1], b: el.hide[1][0], to: el.to });
     else if (el.image) sort.fill(BLANK, el.from, el.to);
     else { solids.push(el); sort.fill(LETTER, el.from, el.to); }
   }
   for (const p of pairs) for (const [x, y] of [[p.from, p.a], [p.b, p.to]]) { sort.fill(MARK, x, y); hidden.fill(1, x, y); }
+  for (const p of pairs) if (p.type === "bold") { // the single star next to the marks of `***word***`
+    for (const [i, on] of [[p.from - 1, -1], [p.a, 1], [p.b - 1, -1], [p.to, 1]]) if (text[i] === "*" && text[i + on] !== "*" && !sort[i]) sort[i] = MARK;
+  }
   for (const [x, y] of ops) sort.fill(BLANK, x, y);
   let last = null;
   for (const m of text.matchAll(TOKEN_RE)) {
     const from = m.index, to = from + m[0].length;
     if (m[1] || m[0][0] === "\\" || sort[from] || solids.some((s) => s.from <= from && to <= s.to)) continue;
-    if (!MARKS[kind].includes(m[0])) { sort.fill(BLANK, from, to); continue; } // a stray mark of another kind is never an end
+    if (to <= led) { halves.push({ from, to, lead: true }); continue; }
+    if (!MARKS[kind].includes(m[0])) { sort.fill(BLANK, from, to); continue; } // never an end
+    const row = kind === "underline" ? null : rowAt(text, hidden, from);
+    if (row) { sort.fill(BLANK, row.from, row.to); (row.empty ? halves : strays).push({ ...row, row }); continue; }
     const before = /\S/.test(text[from - 1] || ""), after = /\S/.test(text[to] || "");
-    const opens = m[0] === "<u>" || (m[0] !== "</u>" && after && !wordAt(text, from - 1));
+    const opens = m[0] === "<u>" || (m[0] !== "</u>" && after && !wordAt(text, from - 1) && !/^[-./]\d/.test(text[from - 1] + text[to])); // not `010-**34`
     const closes = m[0] === "</u>" || (m[0] !== "<u>" && before && !wordAt(text, to));
     const h = { from, to, way: opens === closes ? 0 : opens ? 1 : -1, loose: !before && !after };
-    if (last && ((last.way > 0 && h.loose) || (last.loose && h.way < 0))) {
-      if (!last.way) halves.push(last);
+    if (last && ((last.way > 0 && h.loose) || (last.loose && h.way < 0) || (last.way < 0 && h.way > 0 && /^\s.*\s$/.test(text.slice(last.to, from))))) {
+      if (last.way <= 0) halves.push(last);
       last.span = h.span = [last.from, to];
     }
-    if (h.way || h.span) halves.push(h);
-    else if (h.loose) sort.fill(BLANK, from, to);
-    else strays.push(h);
+    if (h.span || h.way > 0 || (h.way && (kind === "underline" || !text.slice(to).trim()))) halves.push(h);
+    else sort.fill(BLANK, from, to);
+    h.split = kind === "bold" && !h.way && /[\u3131-\ud7a3]{2}$/.test(text.slice(0, from)) && HANGUL.test(text[to]);
+    if (!h.span && !h.loose && sort[from] === BLANK) strays.push(h);
     last = h;
   }
   for (const h of halves) sort.fill(MARK, h.from, h.to);
-  return { text, sort, hidden, pairs, solids, halves, strays: strays.filter((h) => !h.span) };
+  return { text, kind, sort, hidden, pairs, solids, led, halves, strays };
 }
 const onlyMarks = (line, x, y) => x <= y && line.sort.subarray(x, y).every((v) => v === MARK);
 const within = (ranges, i) => ranges.some(([x, y]) => x <= i && i < y);
 
-// [a, b) without the blanks and marks at its ends. For bold also without punctuation that would leave the marks bare: `one, **two**`,
-// not `one**, two**`.
-function trim({ text, sort }, a, b, bold = false) {
-  while (a < b && (sort[a] || (bold && ((wordAt(text, a - 1) && SEPARATOR.test(text[a])) || wedged(text, a, a - 1))))) a++;
-  while (b > a && (sort[b - 1] || (bold && wedged(text, b - 1, b)))) b--;
+// [a, b) without the blanks and marks at its ends.
+function trim({ sort }, a, b) {
+  while (a < b && sort[a]) a++;
+  while (b > a && sort[b - 1]) b--;
   return [a, b];
 }
 
-// Where the marks go around [a, b): next to letters, and never across another format - `<u>one [two</u> three]` is cut at the `</u>`.
-function place(line, others, kind, from, to) {
-  let [a, b] = trim(line, from, to, kind === "bold");
-  if (a >= b) return [];
-  for (let q; (q = others.find((o) => (a <= o.from && o.a <= b) !== (a <= o.b && o.to <= b)));) {
-    const closes = a <= q.b && q.to <= b;
-    if (closes && onlyMarks(line, q.a, a)) a = q.from; // its other mark is right outside: take it in
-    else if (!closes && onlyMarks(line, b, q.b)) b = q.to;
-    else return [...place(line, others, kind, a, closes ? q.b : q.from), ...place(line, others, kind, closes ? q.to : q.a, b)];
-  }
-  for (let q; (q = others.find((o) => RANK[o.type] < RANK[kind] && o.a === a && o.b === b));) { a = q.from; b = q.to; }
-  return [[a, b]];
+// Where the marks of `line.kind` can go around the letters [from, to), once `gone` (ranges) is taken out: the ranges they would cover.
+//   - Next to letters, and for bold not next to signs that keep stars from being marks (marks.js starSides): `one, **two**`, not
+//     `one**, two**`.
+//   - Never across another format - `<u>one [two</u> three]` is cut at the `</u>` - or across marks that are text (`stay`). Right behind
+//     those it starts at a letter: in one row nobody could tell which are which.
+function place(line, from, to, gone, stay) {
+  const { text, kind, sort } = line, others = line.pairs.filter((p) => p.type !== kind), off = new Uint8Array(text.length), at = [];
+  for (const [x, y] of gone) off.fill(1, x, y);
+  let left = ""; // the line without them, and where each position is in it
+  for (let i = 0; i <= text.length; i++) { at.push(left.length); if (i < text.length && !off[i]) left += text[i]; }
+  const fits = (i, side, t = left) => kind !== "bold" || starSides(t, ...starsAt(t, at[i]))[side];
+  const around = (x, y) => {
+    let [a, b] = trim(line, x, y);
+    while (b > a && (sort[b - 1] || !fits(b, "closes"))) b--;
+    const closed = left.slice(0, at[b]) + "**" + left.slice(at[b]);
+    for (let behind = false; a < b; a++) {
+      behind = !/\s/.test(text[a]) && (behind || stay.some((h) => h.to === a));
+      if (!sort[a] && !(behind && !wordAt(text, a)) && fits(a, "opens", closed)) break;
+    }
+    if (a >= b) return [];
+    const h = stay.find((h) => a < h.to && h.from < b);
+    if (h) return [...around(a, h.from), ...around(h.to, b)];
+    for (let q; (q = others.find((o) => (a <= o.from && o.a <= b) !== (a <= o.b && o.to <= b)));) {
+      const closes = a <= q.b && q.to <= b;
+      if (closes && onlyMarks(line, q.a, a) && fits(q.from, "opens")) a = q.from; // its other mark is right outside: take it in
+      else if (!closes && onlyMarks(line, b, q.b) && fits(q.to, "closes")) b = q.to; // but not in `~~100~~200`
+      else return [...around(a, closes ? q.b : q.from), ...around(closes ? q.to : q.a, b)];
+    }
+    for (let q; (q = others.find((o) => RANK[o.type] < RANK[kind] && o.a === a && o.b === b));) { a = q.from; b = q.to; }
+    return [[a, b]];
+  };
+  return around(from, to);
 }
 
 // `**one**~~**two**~~` without the `~~` is one bold piece: the marks that meet once [x, y) is gone go too - `****` is not a mark in
@@ -112,6 +162,8 @@ function look(line, kind, covered, gone = []) {
   return out;
 }
 const inner = (pairs) => pairs.map((p) => [p.a, p.b]);
+const ends = (pairs) => pairs.flatMap((p) => [[p.from, p.a], [p.b, p.to]]);
+const whole = (list) => list.map((h) => [h.from, h.to]);
 const cut = ([from, to]) => ({ from, to, insert: "" });
 const inOrder = (edits) => edits.sort((p, q) => p.from - q.from || p.to - q.to);
 const applied = (text, edits) => edits.reduceRight((t, e) => t.slice(0, e.from) + e.insert + t.slice(e.to), text);
@@ -119,16 +171,19 @@ const applied = (text, edits) => edits.reduceRight((t, e) => t.slice(0, e.from) 
 const moved = (edits, pos, side) => edits.reduce((p, e) => p + (e.to < pos || (e.to === pos && (side > 0 || e.from < pos)) ? e.insert.length - (e.to - e.from) : 0), pos);
 
 // The edits that give the letters [s, e) of a line the format, or take it from them. null: it cannot be done.
-function reformat(line, kind, s, e, on, scan, lead) {
+function reformat(line, kind, s, e, on, scan) {
   const [open, close] = MARKS[kind], own = line.pairs.filter((p) => p.type === kind), others = line.pairs.filter((p) => p.type !== kind);
   const hit = own.filter((p) => (p.a < e && s < p.b) || (on && (onlyMarks(line, p.to, s) || onlyMarks(line, e, p.from))));
-  const ranges = (on ? [[Math.min(s, ...hit.map((p) => p.a)), Math.max(e, ...hit.map((p) => p.b))]] : hit.flatMap((p) => [[p.a, s], [e, p.b]]))
-    .flatMap(([x, y]) => place(line, others, kind, x, y));
-  if (on && !ranges.length) return null;
-  const near = ({ from, to, span = [from, to] }) => (span[0] < e && s < span[1]) || onlyMarks(line, to, s) || onlyMarks(line, e, from);
-  // Halves next to the selection go. When one further away spoils the result (`**one [two]`), all of them. `one**[two]` uses what is there.
-  for (const drop of [line.halves.filter((h) => h === lead || near(h)), line.halves, on ? line.strays.filter((h) => h.to === s || h.from === e) : []]) {
-    const gone = [...hit.flatMap((p) => [[p.from, p.a], [p.b, p.to]]), ...drop.map((h) => [h.from, h.to])];
+  const wanted = on ? [[Math.min(s, ...hit.map((p) => p.a)), Math.max(e, ...hit.map((p) => p.b))]] : hit.flatMap((p) => [[p.a, s], [e, p.b]]);
+  const { halves, strays } = line, beside = (h) => onlyMarks(line, h.to, s) || onlyMarks(line, e, h.from);
+  const inside = ({ from, to, span = [from, to] }) => span[0] < e && s < span[1];
+  const split = on ? strays.filter((h) => h.split) : [];
+  const near = [...halves.filter((h) => h.lead || inside(h) || beside(h)), ...strays.filter((h) => h.way && beside(h)), ...split.filter(inside)];
+  // Halves next to the selection go. `one**[two]` uses what is there. When one further away spoils the result (`**one [two]`), all of them go.
+  for (const drop of [near, on ? strays.filter((h) => !h.row && beside(h)) : [], [...new Set([...near, ...halves, ...split])]]) {
+    const gone = [...ends(hit), ...whole(drop)], stay = strays.filter((h) => !drop.includes(h));
+    const ranges = wanted.flatMap(([x, y]) => place(line, x, y, gone, stay));
+    if (on && !ranges.length) return null;
     const puts = ranges.flatMap(([x, y]) => [{ from: x, to: x, insert: open }, { from: y, to: y, insert: close }]);
     const cuts = gone.filter(([x, y]) => { // a mark that would come back in the same place stays
       const k = puts.findIndex((p) => (p.from === x || p.from === y) && p.insert === line.text.slice(x, y));
@@ -163,10 +218,7 @@ export function formatEdits(text, from, to, kind, { scan = scanLine, content = (
     end = text.indexOf("\n", at);
     if (end === -1) end = text.length;
     if (skip(at)) continue;
-    const line = readLine(text.slice(at, end), kind, scan), first = line.halves[0];
-    // `**- milk`: the marker is behind a half mark, so it is not one yet
-    const marker = first && !line.text.slice(0, first.from).trim() ? content(line.text.slice(first.to), at, to - at - first.to) : 0;
-    const start = marker ? first.to + marker : content(line.text, at, to - at);
+    const line = readLine(text.slice(at, end), kind, scan), start = line.led + content(line.text.slice(line.led), at, to - at - line.led);
     let a = Math.max(from - at, start), b = Math.min(to, end) - at;
     for (const s of line.solids) if (a < s.to && s.from < b) { a = Math.min(a, s.from); b = Math.max(b, s.to); }
     [a, b] = trim(line, a, b);
@@ -175,15 +227,15 @@ export function formatEdits(text, from, to, kind, { scan = scanLine, content = (
     }
     if (!/[^\s*~_]/.test(line.text.slice(a, b).replace(/<\/?u>|<!--.*?-->/g, ""))) continue; // nothing but marks
     const own = inner(line.pairs.filter((p) => p.type === kind));
-    let full = true, [i, last] = trim(line, a, b, kind === "bold");
-    if (i >= last) [i, last] = [a, b];
-    for (; i < last && full; i++) full = line.sort[i] !== LETTER || within(own, i);
-    parts.push({ line, at, a, b, full, lead: marker ? first : null });
+    let i = a;
+    while (i < b && (line.sort[i] !== LETTER || within(own, i))) i++;
+    parts.push({ line, at, a, b, full: i === b });
   }
   if (parts.length > 1) parts = parts.filter((p) => !lone(p.at));
-  const on = parts.some((p) => !p.full);
-  const edits = parts.flatMap((p) => (on && p.full ? [] : reformat(p.line, kind, p.a, p.b, on, scan, p.lead) || [])
-    .map((e) => ({ from: p.at + e.from, to: p.at + e.to, insert: e.insert })));
+  const run = (p, on) => reformat(p.line, kind, p.a, p.b, on, scan);
+  let each = parts.map((p) => (p.full ? [] : run(p, true))); // []: it has the format as far as it can, null: it cannot take it
+  if (!each.some((e) => e?.length)) each = parts.map((p, i) => each[i] && run(p, false));
+  const edits = parts.flatMap((p, i) => (each[i] || []).map((e) => ({ from: p.at + e.from, to: p.at + e.to, insert: e.insert })));
   if (!edits.length) return null;
   const head = parts[0], tail = parts[parts.length - 1];
   return { edits, from: moved(edits, head.at + head.a, 1), to: moved(edits, tail.at + tail.b, -1) };
@@ -199,19 +251,20 @@ const letters = (s) => s.replace(/\*\*|~~|<\/?u>/g, "").trim(); // what is there
 function openMarks(text, at) {
   return marksOf(text, at).filter((p) => p.from + p.open.length <= at && (at <= p.to || p.to < 0)).sort((a, b) => a.from - b.from);
 }
-// All formats of a line, for a caret at `at`: a mark that touches the caret counts whatever is next to it. None for a caret inside code.
+// All formats of a line, for a caret at `at`: a mark that touches the caret counts whatever is on its other side, but not one written right
+// behind a word (`one**| two`, that is text).
 function marksOf(text, at) {
   const open = [], pairs = [];
   for (const m of text.matchAll(TOKEN_RE)) {
     const t = m[0], from = m.index, end = from + t.length;
-    if (m[1] && from < at && at < end) return [];
     if (m[1] || t[0] === "\\") continue;
-    const next = text[end] || "", glued = t !== "<u>" && wordAt(text, from - 1), bracket = glued && next === "(";
-    const opens = t === "<u>" || (t !== "</u>" && (end === at || /\S/.test(next)) && !(glued && SEPARATOR.test(next)));
-    const closes = t === "</u>" || (t !== "<u>" && (from === at || /\S/.test(text[from - 1] || "")));
+    const prev = text[from - 1] || "", next = text[end] || "", glued = t !== "<u>" && wordAt(text, from - 1);
+    const sides = t === "**" && prev !== "*" && next !== "*" ? starSides(text, from, end) : { opens: /\S/.test(next), closes: /\S/.test(prev) };
+    const opens = t === "<u>" || (t !== "</u>" && ((end === at && !glued) || sides.opens));
+    const closes = t === "</u>" || (t !== "<u>" && (from === at || sides.closes));
     const k = open.findLastIndex((o) => o.close === t);
-    if (closes && k >= 0 && !(bracket && open[k].bracket)) pairs.push({ ...open.splice(k)[0], to: from }); // not `one**(1), two**(2)`
-    else if (opens) open.push({ open: t, close: t === "<u>" ? "</u>" : t, from, glued, bracket });
+    if (closes && k >= 0) pairs.push({ ...open.splice(k)[0], to: from });
+    else if (opens) open.push({ open: t, close: t === "<u>" ? "</u>" : t, from, glued });
   }
   return [...pairs, ...open.filter((o) => !o.glued).map((o) => ({ ...o, to: -1 }))];
 }
@@ -255,12 +308,14 @@ export function caretFormat(text, at, kind, scan = scanLine) {
 }
 
 // A line break inside formats. Marks never span lines, so a break between the two left `**` on both lines and nothing bold. Each side
-// gets marks of its own, and marks with nothing left to hold go: `**word|**` breaks behind the bold. [a, b) is what the break replaces.
+// gets marks of its own, and marks with nothing left to hold go: `**word|**` breaks behind the bold. The break replaces [a, b); when that
+// ends in another line, `last` is that line and `b` an offset in it.
 // Returns { left, right } - the line before the break and the rest after it - or null when no format is open there.
-export function breakMarks(text, a, b = a) {
-  const around = (p) => openMarks(text, p).filter((m) => m.to >= 0).reverse(), before = around(a), after = around(b); // innermost first
+export function breakMarks(text, a, b = a, last = null) {
+  const around = (line, p) => openMarks(line, p).filter((m) => m.to >= 0).reverse(), before = around(text, a); // innermost first
+  const after = last !== null || text.slice(a, b).trim() ? around(last ?? text, b) : before;
   if (!before.length && !after.length) return null;
-  let left = text.slice(0, a), right = text.slice(b), off = -b;
+  let left = text.slice(0, a), right = (last ?? text).slice(b), off = -b;
   for (const m of before) {
     const from = m.from + m.open.length, word = left.trimEnd().length;
     left = letters(left.slice(from)) ? left.slice(0, word) + m.close + left.slice(word) : left.slice(0, m.from) + left.slice(from);
@@ -283,7 +338,7 @@ export function breakMarks(text, a, b = a) {
 // out, or null.
 export function joinMarks(text, at) {
   for (let from = at, to = at; ;) {
-    const pairs = marksOf(text.slice(0, from) + text.slice(to), from).filter((p) => p.to >= 0);
+    const now = text.slice(0, from) + text.slice(to), pairs = marksOf(now, from).filter((p) => p.to >= 0 && letters(now.slice(p.from, p.to)));
     const l = pairs.find((p) => p.to + p.close.length === from && pairs.some((q) => q.open === p.open && q.from === from));
     if (!l) return from < to ? [from, to] : null;
     from = l.to;

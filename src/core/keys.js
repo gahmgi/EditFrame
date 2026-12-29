@@ -8,7 +8,7 @@ import { isFormat, formatEdits, caretFormat, breakMarks, joinMarks } from "./for
 import { backspaceAfterTable, withLineBreaks, inFence } from "./table.js";
 import { tablesOf, preview, refresh } from "./preview.js";
 import { efConfig } from "./config.js";
-import { foldedText } from "./folds.js";
+import { foldedRanges } from "./folds.js";
 
 export const INDENT_UNIT = "  ";
 
@@ -99,13 +99,13 @@ function outdentEmptyItem(view, line) {
 // Where a line's own text starts. Past the marker: `~~- [ ] task~~` is no longer a task. A quote can hold a list.
 const contentStart = (text) => { const b = scanBlock(text); return !b ? 0 : b.type === "quote" ? b.to + contentStart(text.slice(b.to)) : b.to; };
 // Starts of the lines up to `to` where the marks would only be letters, or break something: fenced code, tables, rules - and lines folded
-// away, which nobody sees change. A caret may be in a rule: the empty pair it is put into, `****`, is one by itself.
+// away, which nobody sees change. A caret may be in a rule of stars: the empty pair it is put into, `****`, is one by itself.
 function plainLines(state, { to, empty }) {
-  const out = new Set(), blocks = [...tablesOf(state), ...state.facet(foldedText)(state)];
+  const out = new Set(), blocks = [...tablesOf(state), ...state.facet(foldedRanges)];
   let open = false;
   for (let pos = 0; pos <= to;) {
     const line = state.doc.lineAt(pos), fence = isFence(line.text);
-    if (fence || open || (!empty && isHr(line.text)) || blocks.some((t) => pos >= t.from && pos <= t.to)) out.add(pos);
+    if (fence || open || (isHr(line.text) && !(empty && line.text.includes("*"))) || blocks.some((t) => pos >= t.from && pos <= t.to)) out.add(pos);
     if (fence) open = !open;
     pos = line.to + 1;
   }
@@ -151,10 +151,10 @@ export const breakFormats = EditorState.transactionFilter.of((tr) => {
   let n = 0, a = 0, b = 0, end = 0, breaks = false;
   tr.changes.iterChanges((fromA, toA, _, toB, text) => { n++; a = fromA; b = toA; end = toB; breaks = text.lines > 1 && !text.line(1).text.trim(); });
   if (n !== 1 || !breaks) return tr;
-  const line = state.doc.lineAt(a);
-  if (b > line.to || inFence(state, a)) return tr;
-  const head = line.text.slice(0, a - line.from), rest = line.text.slice(b - line.from);
-  const r = breakMarks(line.text, a - line.from, b - line.from);
+  if (inFence(state, a) || inFence(state, b)) return tr;
+  const line = state.doc.lineAt(a), last = state.doc.lineAt(b);
+  const head = line.text.slice(0, a - line.from), rest = last.text.slice(b - last.from);
+  const r = breakMarks(line.text, a - line.from, b - last.from, last.from > line.from ? last.text : null);
   if (!r) return tr;
   let p = 0, q = 0; // only what differs is replaced: positions kept elsewhere (folds, a host's own marks) stay where they are
   while (p < head.length && head[p] === r.left[p]) p++;

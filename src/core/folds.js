@@ -23,7 +23,7 @@ export const openFolds = StateEffect.define(); // value: group keys opened becau
 export const refreshFolds = StateEffect.define();
 
 // What is folded away right now, [{ from, to }], for a command that leaves unseen lines alone.
-export const foldedText = Facet.define({ combine: (reads) => (state) => reads.flatMap((read) => read(state)) });
+export const foldedRanges = Facet.define({ combine: (values) => values.flat() });
 
 class FoldWidget extends WidgetType {
   constructor(group, open) { super(); this.group = group; this.open = open; }
@@ -166,7 +166,7 @@ export function lineFolds(spec) {
     },
     provide: (f) => [
       EditorView.decorations.from(f, (v) => v.deco),
-      foldedText.of((state) => state.field(f, false)?.hidden || []),
+      foldedRanges.from(f, (v) => v.hidden),
       EditorView.atomicRanges.of((view) => {
         const v = view.state.field(f, false);
         if (!v || !v.hidden.length) return RangeSet.empty;

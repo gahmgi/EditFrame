@@ -56,6 +56,8 @@ test("4 bold and underline: only the letters remain", () => {
   assert.deepEqual(sc.inline.map((e) => e.type), ["bold", "underline"]);
   assert.equal(visible(t, hidesOf(sc)), "회의 다음 주 일정 확정 금요일");
   assert.equal(scanLine("** 띄운 것 **").inline.length, 0, "content starting/ending with a space is not bold");
+  assert.equal(scanLine("하나**, 둘**").inline.length, 0, "stars behind a word and in front of a comma open nothing");
+  assert.deepEqual(scanLine("**하나**, **둘**").inline.map((e) => [e.from, e.to]), [[0, 6], [8, 13]]);
 });
 
 test("5 WorkNote link: title only, same token as WorkNote's parser", () => {
@@ -87,6 +89,44 @@ test("7 wn-op markers: inline and whole-line, same result as WorkNote stripOpMar
   assert.equal(scanWN("  <!-- wn-op:abc-2 -->").opOnly, true);
   assert.equal(scanWN("<!-- 그냥 주석 -->").ops.length, 0, "other comments are untouched");
   assert.equal(scanLine(inline).ops.length, 0, "the core alone does not hide them");
+});
+
+// What is left on the screen, with the bold letters in ⟦ ⟧. (Single stars are not looked at.)
+function boldOf(text, scan = scanLine) {
+  const { inline } = scan(text), hidden = new Uint8Array(text.length), bold = new Uint8Array(text.length + 1);
+  for (const e of inline) if (e.type !== "italic") for (const [a, b] of e.hide) hidden.fill(1, a, b);
+  for (const e of inline) if (e.type === "bold") bold.fill(1, e.from, e.to);
+  let out = "", on = 0;
+  for (let i = 0; i <= text.length; i++) {
+    if (hidden[i]) continue;
+    if (bold[i] !== on) out += (on = bold[i]) ? "⟦" : "⟧";
+    out += text[i] ?? "";
+  }
+  return out;
+}
+
+test("bold is paired as in markdown: stars that hide letters or point to a note stay text", () => {
+  for (const [line, want] of [
+    ["one **two** three", "one ⟦two⟧ three"], ["o**n**e", "o⟦n⟧e"], ["**one** **two**", "⟦one⟧ ⟦two⟧"],
+    ["one**, two**, three", "one**, two**, three"], ["one**, two** and **three**", "one**, two** and ⟦three⟧"],
+    ["010-12**-34**", "010-12**-34**"], ["010-**34-**78", "010-**34-**78"], ["010-****-1234", "010-****-1234"], ["19**년", "19**년"],
+    ["**kwargs **one**", "**kwargs ⟦one⟧"], ["one** **two**", "one** ⟦two⟧"], ["**** **one**", "**** ⟦one⟧"],
+    ["** one **", "** one **"], ["**one **", "**one **"], ["** one**", "** one**"], ["2 ** 3 ** 4", "2 ** 3 ** 4"],
+    ["**one****two**", "⟦one****two⟧"], ["****one****", "⟦one⟧"], ["**one******", "⟦one⟧****"], ["****one**", "**⟦one⟧"], ["**one****", "⟦one⟧**"],
+    ["\\**one**", "\\**one**"],
+    ["**one `**` two**", "⟦one ** two⟧"], ["one `**two` three**", "one **two three**"], ["http://a.b/**c**d", "http://a.b/**c**d"], ["![**one**](http://a.b)", "**one**"],
+    ["[**one**](http://a.b)", "⟦one⟧"], ["**[one](http://a.b)**", "⟦one⟧"], ["**one [two** three](http://a.b)", "**one two** three"], ["**one [two** three](http://a.b) four**", "⟦one two** three four⟧"], ["[one](http://a.b/**c) two**", "one two**"],
+    ["**a (b)**2", "**a (b)**2"], ["2**(b)**", "2**(b)**"], ["**(b)** 2", "⟦(b)⟧ 2"],
+    ["**one)**👍", "⟦one)⟧👍"], ["**one👍**a", "**one👍**a"], ["**one👍** a", "⟦one👍⟧ a"], ["👍**(one)**", "👍⟦(one)⟧"],
+  ]) assert.equal(boldOf(line), want, line);
+});
+
+test("bold next to Hangul: particles are written right behind a word", () => {
+  for (const [line, want] of [
+    ["**숙소(예약)**는", "⟦숙소(예약)⟧는"], ["오늘**(내일)**", "오늘⟦(내일)⟧"], ["**숙소(예약)**/**식당**", "⟦숙소(예약)⟧/⟦식당⟧"], ["**/**식당**", "**/⟦식당⟧"], ["**완료👍**는", "⟦완료👍⟧는"],
+    ["하나**, 둘**, 셋**", "하나**, 둘**, 셋**"], ["하나**: 둘**", "하나**: 둘**"], ["하나**(1), 둘**(2) 셋", "하나**(1), 둘**(2) 셋"],
+    ["**하나****, **둘****, **셋**", "⟦하나⟧**, ⟦둘⟧**, ⟦셋⟧"], ["**하나****(**1) 둘**", "⟦하나⟧**(⟦1) 둘⟧"], ["**하나(**는", "**하나(**는"],
+  ]) assert.equal(boldOf(line), want, line);
 });
 
 test("8 overlap: bold link keeps both; `**` inside a link target is not bold", () => {

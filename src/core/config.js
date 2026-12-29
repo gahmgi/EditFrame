@@ -5,7 +5,8 @@ import { createScanner } from "./marks.js";
 //   { rules, alwaysHide, onLinkClick, openButton, lineHead }  →  combined: { scan, linkHandlers, openButton, lineHead }
 // Several values may be provided (one per preset); rules, hide patterns and link handlers are
 // concatenated in order. Link handlers run in order until one returns something other than `false`.
-// `openButton` (show 「열기 ↗」 next to the link the caret is in): the last boolean given wins.
+// `openButton` (show 「열기 ↗」 next to the link the caret is in): the last boolean given wins. `lineHead`: the first one, as the host's own
+// comes before those of presets.
 export const efConfig = Facet.define({
   combine(values) {
     const rules = [], alwaysHide = [];
@@ -16,7 +17,7 @@ export const efConfig = Facet.define({
       if (v.alwaysHide) alwaysHide.push(...v.alwaysHide);
       if (v.onLinkClick) linkHandlers.push(v.onLinkClick);
       if (typeof v.openButton === "boolean") openButton = v.openButton;
-      if (v.lineHead) lineHead = v.lineHead;
+      lineHead ??= v.lineHead;
     }
     return { scan: createScanner({ rules, alwaysHide }), linkHandlers, openButton, lineHead };
   },
