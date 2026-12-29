@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased - 2026-12-29
+
+- Bold, underline and strikethrough wrap the words of a selection, not its edges. A triple click or Shift+Down ends at
+  the start of the next line, so the closing mark landed there; a trailing space gave `**word **`. Neither is bold, and
+  only the marks were visible. Spaces, line breaks and the line marker now stay outside, and several lines are formatted
+  one by one: the lines without the format get it, or it comes off when all of them have it. Code, tables and rules are
+  skipped (`core/format.js` `formatEdits`).
+- New export `toggleFormat(view, kind)`: the shortcut's own command, for a host's toolbar buttons, so that the two cannot
+  drift apart. `false` when nothing changed. It replaces `formatStart` in `core/keys.js` (never exported).
+- The key that ends a Hangul syllable works like any other. Tab, Enter and formatting right after a syllable are drawn at
+  once instead of 300 ms later. Safari on a Mac: that first key was skipped, so Tab left the editor and Enter broke the
+  list off. Other browsers: a Tab pressed while the syllable is open keeps the focus and indents once
+  (`core/keys.js` `keyAfterSyllable`, `core/preview.js` `isCommand`). Typing itself is drawn as before.
+- Marks around a whole code span are drawn: `**use `npm` here**` kept its raw `**`.
+- `scripts/replay-traces.mjs` checks these keys and bold on whole lines, and runs on a Mac too.
+- `dist/editframe.mjs` 318.1 KB raw / 104.4 KB gzip. `node scripts/bench.mjs`: within budget, same as before.
+
 ## Unreleased - 2026-12-28
 
 - The WorkNote preset turns typed arrows into one character: `->` into `→` as the `>` is typed, `<-` into `←` once a

@@ -11,7 +11,7 @@
 > tables with editable cells and a row/column menu), turns tables pasted from spreadsheets or web pages
 > into GFM, offers a tap-to-open button for links on touch screens, is built around Korean IME safety on
 > iOS Safari and Windows Chrome, and takes product-specific inline syntax through presets. Ships as one ESM file with CodeMirror bundled
-> (`dist/editframe.mjs`, ~316 KB raw / ~103 KB gzip). MIT.
+> (`dist/editframe.mjs`, ~318 KB raw / ~104 KB gzip). MIT.
 
 ## 무엇을 하나
 
@@ -24,8 +24,10 @@
 - **표 붙여 넣기** — 엑셀·Numbers·구글 시트·웹 페이지의 표를 붙이면 GFM 표가 됩니다(병합 칸은 값을 줄마다 적어 풂).
   클립보드에 표 하나만 있을 때만 바꿉니다. 표 앞뒤에 글이 있거나 표가 둘 이상이면, 코드 블록 안이거나 Ctrl/⌘+Shift+V(서식 없이 붙여 넣기)면 그대로 붙습니다.
 - **서식 단축키** — Ctrl/⌘+B 굵게(`**`), Ctrl/⌘+U 밑줄(`<u>`), Alt+Shift+5 취소선(`~~`, 구글 문서와 같은 키). 다시 누르면 풀리고,
-  선택 안에 같은 기호가 섞여 있으면 아무것도 바꾸지 않습니다(기호가 겹쳐 쌓이지 않게).
+  한 줄 안에 같은 기호가 섞여 있으면 바꾸지 않습니다(기호가 겹쳐 쌓이지 않게). 고른 글 양 끝의 빈칸·줄바꿈과 줄머리 기호는 빼고 걸고,
+  여러 줄을 고르면 줄마다 겁니다(모두 걸려 있으면 풉니다). 앱의 도구 단추는 `toggleFormat(view, kind)` 로 같은 명령을 부릅니다.
 - **한글 입력 안전장치** — 글자를 입력하는 동안에는 화면 장식을 다시 그리지 않습니다(조합 이벤트가 없는 iOS 경로 포함).
+  글자를 끝내며 누른 키(탭·엔터)는 편집기가 받아 바로 그립니다.
   자세한 규칙은 [CLAUDE.md](CLAUDE.md) 「iOS IME」.
 - **프리셋** — 제품 전용 문법은 코어 밖에 둡니다. 예: `worknotePreset()` 은 `[[제목|uuid]]` 를 칩으로,
   `<!-- wn-op:… -->` 를 항상 숨김으로 처리합니다.
@@ -93,6 +95,7 @@ editor.destroy();
 | `createState(doc, options)` | 같은 구성의 `EditorState` (뷰 없이 — 테스트용, 직접 `EditorView` 를 만드는 앱용) |
 | `worknotePreset(options)` | WorkNote 전용 문법 프리셋 |
 | `toggleTaskAt(state, pos)` | 그 줄의 체크박스 한 글자를 바꾸는 트랜잭션 스펙 |
+| `toggleFormat(view, kind)` | 고른 글에 `"bold"`·`"underline"`·`"strike"` 를 걸거나 푼다. 단축키와 같은 명령이라 도구 단추에 쓴다. 바뀐 것이 없으면 `false` |
 | `EditorView`, `EditorState` | 번들에 든 CodeMirror. `extensions` 를 만들 때 이것을 쓴다(사본이 둘이면 깨진다) |
 | `Decoration`, `ViewPlugin` | 번들에 든 CodeMirror. 앱이 `extensions` 로 화면에만 그리는 줄 장식(예: 구역 상자)을 만들 때 쓴다. 원문은 바뀌지 않는다 |
 | `refreshFolds`, `openFolds` | 접기 효과. `refreshFolds` 를 보내면 글자 변경 없이 `folds.compute` 를 다시 부른다. `openFolds` 는 쓰는 중 접기(`whileEditing`)가 숨은 줄에 닿은 변경을 막고 그 묶음을 펼칠 때 붙는 효과다(값: 펼친 key). 접기 묶음에 `button: false` 를 주면 단추 없이 줄만 숨긴다. `folds.compute(text, tr)` 의 둘째 값은 적용 중인 트랜잭션이다(상태를 처음 만들 때는 없음) |
@@ -118,7 +121,7 @@ const myPreset = {
 
 ## 크기
 
-`dist/editframe.mjs`: **315.6 KB**(압축 전) / **103.4 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
+`dist/editframe.mjs`: **318.1 KB**(압축 전) / **104.4 KB**(gzip). CodeMirror state·view·commands 포함. (`npm run build` 가 다시 잰다.)
 
 ## 개발
 
@@ -126,7 +129,7 @@ const myPreset = {
 npm install
 npm test                         # 단위·왕복(round-trip)·IME 가드·dist 시험
 npm run build                    # dist/editframe.mjs 와 크기
-node scripts/replay-traces.mjs   # 헤드리스 크롬(CDP): 시험대 로딩, 표 메뉴·「열기 ↗」·붙여 넣기 점검, traces/*.json 재생
+node scripts/replay-traces.mjs   # 헤드리스 크롬(CDP): 시험대 로딩, 표 메뉴·「열기 ↗」·붙여 넣기·서식 단축키·조합 직후 탭과 엔터 점검, traces/*.json 재생
 node scripts/bench.mjs           # 긴 글(2,000줄) 성능 측정, 예산을 넘으면 실패
 npm run serve                    # http://127.0.0.1:5178/lab/  (아이폰: npm run serve -- --host)
 ```

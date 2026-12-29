@@ -71,6 +71,8 @@ jamo. Rules:
      (with a 300 ms fallback if `compositionend` is lost — seen after predictive-text taps / blur), or
    - `hot`: any typing change (`input.type…`, `delete…`), until `HOT_MS` (400 ms) after the last one, or
      until the caret leaves that line.
+   Typing waits; a command does not. Enter, Tab and formatting (`isCommand`) that run right after a syllable redraw at
+   once - no syllable is open while a command runs, and held back they looked slow (300 ms at the old depth).
 2. **Do not rely on composition events.** WebKit's Korean IME often sends none: a syllable arrives as
    `insertText`, its growth as `insertReplacementText` replacing the previous character, with
    `isComposing === false` (observed in TerminalAssistance,
@@ -89,7 +91,9 @@ jamo. Rules:
    Remaining risk: a `contenteditable=false` widget directly before the first composed syllable — keep it
    on the device checklist.
 5. **Keys during composition.** Keydown handlers ignore events with `isComposing` or `keyCode 229`
-   (Enter that commits a syllable must not also split the line).
+   (Enter that commits a syllable must not also split the line). The key that ends a Hangul syllable is still meant as a
+   key, and `keyAfterSyllable` (keys.js) sees that it arrives: Safari on a Mac sends it after `compositionend`, where
+   CodeMirror skips it, and a browser may send Tab only while the syllable is open. A 229 key stays with the input method.
 6. Any change to the guard needs: `node --test`, `node scripts/replay-traces.mjs`, and the lab checklist
    on a real iPhone. A trace from the lab's 「입력 기록」 that shows a bug becomes a file in `traces/`.
 
@@ -98,8 +102,8 @@ jamo. Rules:
 - `npm test` — unit + round-trip + IME guard (state level) + dist import.
 - `npm run build` — prints raw/gzip size.
 - `node scripts/replay-traces.mjs` — headless Chrome via CDP (`scripts/cdp.mjs`): lab loads without errors,
-  the table «⋯» menu (every item, mouse + raw touch), 「열기 ↗」 (touch emulation) and paste (real DOMParser)
-  are checked, then `traces/*.json` are replayed (insertText, replacement, `Input.imeSetComposition`, keys,
+  the table «⋯» menu (every item, mouse + raw touch), 「열기 ↗」 (touch emulation), paste (real DOMParser), format
+  keys and the keys that end a syllable are checked (the page reports Windows on every machine), then `traces/*.json` are replayed (insertText, replacement, `Input.imeSetComposition`, keys,
   table cells). Headless Chrome does not turn touches into clicks, so iOS tap behaviour still needs the device.
 - `node scripts/bench.mjs` — long-note timing (criterion 7); exits 1 when over budget. Record new numbers in
   README 「완성 기준」 when the decoration code changes.
