@@ -55,3 +55,51 @@ export function toggleUnderlineSelection(sel, ctx) {
   if (s === "") return { text: "<u></u>", caretStart: 3, caretEnd: 3 };
   return { text: `<u>${s}</u>`, caretStart: 3, caretEnd: 3 + s.length };
 }
+
+// Apply one of the toggles above to a selection. The toggles wrap exactly what they are given, and a selection is rarely exactly
+// the words meant:
+//   - Its ends often hold spaces or a line break: a triple click or Shift+Down ends at the start of the next line. `**word **` is
+//     not bold in markdown and the closing mark landed on the next line, so the ends stay outside the marks.
+//   - It may cover several lines, and inline marks never do. Each line is formatted on its own, past its marker (`- [ ] `, `## `).
+//     When every line has the format already it comes off; otherwise the lines without it get it.
+//
+//   content(line)  where the line's own text starts
+//   skip(offset)   lines that cannot carry the marks (code, rules, tables), by where they start
+//
+// Returns { edits: [{ from, to, insert }], from, to } - the edits in order and the selection afterwards, on the letters - or null
+// when nothing may change.
+export function formatEdits(text, from, to, fn, { content = () => 0, skip = () => false } = {}) {
+  const empty = fn("", {}), open = empty.text.slice(0, empty.caretStart), close = empty.text.slice(empty.caretStart);
+  const parts = [];
+  for (let at = from ? text.lastIndexOf("\n", from - 1) + 1 : 0; at <= to;) {
+    const nl = text.indexOf("\n", at), end = nl === -1 ? text.length : nl;
+    let a = from, b = to;
+    if (from < to) {
+      a = Math.max(from, at + content(text.slice(at, end))); b = Math.min(to, end);
+      while (b > a && /\s/.test(text[b - 1])) b--;
+      while (a < b && /\s/.test(text[a])) a++;
+      // The marks are hidden, so a selection that looks like the whole word can hold one of the two.
+      const s = text.slice(a, b);
+      if (s.endsWith(close) && !s.startsWith(open) && text.slice(at, a).endsWith(open)) a -= open.length;
+      else if (s.startsWith(open) && !s.endsWith(close) && text.slice(b, end).startsWith(close)) b += close.length;
+    }
+    if ((a < b || from === to) && !skip(at) && !/^<!--.*-->$/.test(text.slice(a, b))) {
+      const res = fn(text.slice(a, b), { before: text.slice(at, a), after: text.slice(b, end) });
+      parts.push({ ...res, a, b, adds: !res.noop && res.text.length > b - a });
+    }
+    at = end + 1;
+  }
+  const adding = parts.some((r) => r.adds), edits = [];
+  let shift = 0, start = null, stop = null;
+  for (const r of parts) {
+    const edit = !r.noop && r.adds === adding;
+    const at = r.a - (edit ? r.dropBefore || 0 : 0) + shift;
+    start ??= at + (edit ? r.caretStart : 0);
+    stop = at + (edit ? r.caretEnd : r.b - r.a);
+    if (!edit) continue;
+    const e = { from: r.a - (r.dropBefore || 0), to: r.b + (r.dropAfter || 0), insert: r.text };
+    edits.push(e);
+    shift += e.insert.length - (e.to - e.from);
+  }
+  return edits.length ? { edits, from: start, to: stop } : null;
+}

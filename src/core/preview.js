@@ -1,7 +1,7 @@
 // Live preview: decorations that hide markdown syntax the caret is not touching.
 // The document text is never changed here — only how it is drawn.
 
-import { StateField, StateEffect } from "@codemirror/state";
+import { StateField, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, Decoration, WidgetType, ViewPlugin } from "@codemirror/view";
 import { createListDepth, isFence, isHr, touches, revealsPrefix, scanBlock, toggledCheckChar, shortUrl } from "./marks.js";
 import { tableAt } from "./table-model.js";
@@ -325,26 +325,37 @@ function mapTables(tables, changes) {
 
 export const tablesOf = (state) => state.field(preview, false)?.tables || [];
 
+// Enter, Tab and formatting (keys.js): commands, not typing.
+const COMMAND_RE = /^input(\.(indent|dedent|format))?$/;
+const isCommand = (tr) => tr.docChanged && COMMAND_RE.test(tr.annotation(Transaction.userEvent) || "");
+
 // Schedules the deferred recompute.
 //   - compositionend: short delay so CodeMirror finishes its own compositionend handling; if the next
 //     composition already started (Hangul composes letter after letter), skip — it comes again later.
 //   - hot typing: HOT_MS after the last typing change.
 //   - lost compositionend (seen after predictive-text taps / blur on iOS): if the field still says
 //     "compose" while the view is not composing, refresh after 300 ms.
+//   - a command right after a syllable (the key that ended it): at once, before the screen is painted. Held like typing, the
+//     line kept its old shape for 300 ms, or for as long as the next syllables kept coming - an indented item stood at its old
+//     depth, a new one showed a raw `- [ ] `. No syllable is open while a command runs, so there is nothing to protect.
 // Events from table cells are ignored: cells are native inputs outside CodeMirror's text.
 export const compositionWatch = ViewPlugin.fromClass(class {
   constructor(view) { this.view = view; this.t = 0; }
   schedule(delay) {
     clearTimeout(this.t);
-    this.t = setTimeout(() => {
-      if (this.view.composing) return;
-      if (this.view.state.field(preview, false)?.frozen) this.view.dispatch({ effects: refresh.of(null) });
-    }, delay);
+    this.t = setTimeout(() => this.redraw(), delay);
+  }
+  redraw() {
+    if (this.view.composing) return;
+    if (this.view.state.field(preview, false)?.frozen) this.view.dispatch({ effects: refresh.of(null) });
   }
   update(u) {
     const frozen = u.state.field(preview, false)?.frozen;
     if (frozen === "hot" && u.docChanged) this.schedule(HOT_MS);
-    else if (frozen === "compose" && !u.view.composing) this.schedule(300);
+    else if (frozen === "compose" && !u.view.composing) {
+      if (u.transactions.some(isCommand)) queueMicrotask(() => this.redraw());
+      else this.schedule(300);
+    }
   }
   destroy() { clearTimeout(this.t); }
 }, {

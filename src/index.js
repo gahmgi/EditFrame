@@ -6,6 +6,8 @@
 //                                                   (tests, or hosts that build their own EditorView)
 //   worknotePreset(options)       → preset object  WorkNote-only syntax
 //   toggleTaskAt(state, pos)      → transaction spec flipping one checkbox character, or null
+//   toggleFormat(view, kind)      → bold / underline / strike of the selection, for toolbar buttons: the same command as the
+//                                   shortcut. false when nothing was changed
 //   caretStop(state, pos)         → position where a caret meant for `pos` should rest (past a hidden list
 //                                   marker); for hosts that place the caret themselves
 //   VERSION
@@ -22,13 +24,13 @@ import { EditorView, keymap, Decoration, ViewPlugin } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { efConfig, coarsePointer } from "./core/config.js";
 import { preview, focusState, compositionWatch, clickHandlers, toggleTaskAt, threeFingerUndo } from "./core/preview.js";
-import { editKeys, taskShorthandHandler, taskCloseHandler, caretPastMarker, caretStop } from "./core/keys.js";
+import { editKeys, keyAfterSyllable, taskShorthandHandler, taskCloseHandler, caretPastMarker, caretStop, toggleFormat } from "./core/keys.js";
 import { pasteTables, releaseTable } from "./core/table.js";
 import { editFrameTheme } from "./core/theme.js";
 import { lineFolds, refreshFolds, openFolds } from "./core/folds.js";
 
 export { worknotePreset } from "./presets/worknote.js";
-export { toggleTaskAt, caretStop, EditorView, EditorState };
+export { toggleTaskAt, toggleFormat, caretStop, EditorView, EditorState };
 // Decoration · ViewPlugin: hosts that draw view-only line styling (e.g. section boxes) through `extensions`.
 // Decorations never touch the document text.
 export { Decoration, ViewPlugin };
@@ -63,6 +65,7 @@ export function createState(doc, options = {}, slots = { preview: new Compartmen
       ...(sep ? [EditorState.lineSeparator.of(sep)] : []),
       history(),
       editKeys,
+      keyAfterSyllable,
       taskShorthandHandler,
       taskCloseHandler,
       caretPastMarker,

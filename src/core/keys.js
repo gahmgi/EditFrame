@@ -1,10 +1,10 @@
 // Keyboard behaviour that makes hidden markers usable.
 
 import { Prec, EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
-import { keymap, EditorView } from "@codemirror/view";
+import { keymap, EditorView, ViewPlugin } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
-import { continueList, scanBlock, taskShorthand, typedArrow, closesTask, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges } from "./marks.js";
-import { toggleBoldSelection, toggleStrikeSelection, toggleUnderlineSelection } from "./format.js";
+import { continueList, scanBlock, taskShorthand, typedArrow, closesTask, isListItem, isEmptySubItem, indentItem, outdentItem, itemChanges, isFence, isHr } from "./marks.js";
+import { toggleBoldSelection, toggleStrikeSelection, toggleUnderlineSelection, formatEdits } from "./format.js";
 import { backspaceAfterTable, withLineBreaks, inFence } from "./table.js";
 import { tablesOf, preview, refresh } from "./preview.js";
 
@@ -94,39 +94,36 @@ function outdentEmptyItem(view, line) {
   return true;
 }
 
-// Where formatting starts: past the line marker when a one-line selection begins on it.
-export function formatStart(state, from, to) {
-  const line = state.doc.lineAt(from);
-  if (to > line.to) return from; // multi-line selection: leave as is
-  const b = scanBlock(line.text);
-  const content = b ? line.from + b.to : line.from;
-  return from < content && to > content ? content : from;
+// Bold, underline and strikethrough of the selection: Ctrl/⌘+B · U, Alt+Shift+5, and the host's toolbar buttons (exported, so a button
+// and its shortcut cannot drift apart). What is wrapped is decided in format.js formatEdits. Returns whether the text changed -
+// false for a selection with mixed marks, or one that cannot be formatted.
+const FORMATS = { bold: toggleBoldSelection, underline: toggleUnderlineSelection, strike: toggleStrikeSelection };
+// Where a line's own text starts. Past the marker: `~~- [ ] task~~` is no longer a task. A quote can hold a list.
+const contentStart = (text) => { const b = scanBlock(text); return !b ? 0 : b.type === "quote" ? b.to + contentStart(text.slice(b.to)) : b.to; };
+// Starts of the lines up to the selection's end where the marks would only be letters, or break something: fenced code, tables,
+// rules (not for a caret: the empty pair it is put into, `****`, is a rule by itself).
+function plainLines(state, { to, empty }) {
+  const out = new Set(), tables = tablesOf(state);
+  let open = false;
+  for (let pos = 0; pos <= to;) {
+    const line = state.doc.lineAt(pos), fence = isFence(line.text);
+    if (fence || open || (!empty && isHr(line.text)) || tables.some((t) => pos >= t.from && pos <= t.to)) out.add(pos);
+    if (fence) open = !open;
+    pos = line.to + 1;
+  }
+  return out;
 }
-
-// Ctrl/⌘+B · U, Alt+Shift+5 (strike). Mixed selections are left untouched (noop).
-function formatWith(fn) {
-  return (view) => {
-    const { state } = view;
-    if (state.readOnly) return false;
-    let r = state.selection.main;
-    // A selection that starts on a line marker (`- [ ] `, `- `, `## `…) formats the content only: wrapping the
-    // marker would turn `- [ ] task` into `~~- [ ] task~~`, which is no longer a task.
-    const from = formatStart(state, r.from, r.to);
-    // Context is the surrounding line(s): inline marks never span lines in this editor.
-    const res = fn(state.sliceDoc(from, r.to), {
-      before: state.sliceDoc(state.doc.lineAt(from).from, from),
-      after: state.sliceDoc(r.to, state.doc.lineAt(r.to).to),
-    });
-    if (res.noop) return true;
-    const start = from - (res.dropBefore || 0), end = r.to + (res.dropAfter || 0);
-    view.dispatch({
-      changes: { from: start, to: end, insert: res.text },
-      selection: EditorSelection.range(start + res.caretStart, start + res.caretEnd),
-      userEvent: "input.format",
-    });
-    return true;
-  };
+export function toggleFormat(view, kind) {
+  const { state } = view, { doc } = state, sel = state.selection.main;
+  if (state.readOnly) return false;
+  const plain = plainLines(state, sel);
+  const res = formatEdits(doc.toString(), sel.from, sel.to, FORMATS[kind], { content: contentStart, skip: (at) => plain.has(at) });
+  if (!res) return false;
+  view.dispatch({ changes: res.edits, selection: EditorSelection.range(res.from, res.to), userEvent: "input.format" });
+  return view.state.doc !== doc;
 }
+// The key is taken either way: left to the browser, ⌘B and ⌘U format the page itself or open its source.
+const formatKey = (kind) => (view) => { if (view.state.readOnly) return false; toggleFormat(view, kind); return true; };
 
 // Enter continues a list (the marker is hidden, so a new line must get it automatically).
 // Enter on an empty item steps out one level; at the top level it ends the list.
@@ -319,6 +316,46 @@ export const caretPastMarker = EditorState.transactionFilter.of((tr) => {
   return [tr, { selection: EditorSelection.cursor(m.at), sequential: true }];
 });
 
+// The key that ends a Hangul syllable is meant as a key too, but CodeMirror hands it to nobody. The browser then does its own thing
+// with it: Tab leaves the editor, Enter breaks the list off.
+//   - Safari on a Mac sends compositionend first and the key right after. CodeMirror skips the first key after a composition
+//     there, for input methods whose Enter only picks a candidate - those report keyCode 229, a key meant as a key does not.
+//     `synthetic` is CodeMirror's own mark for a key it must not skip.
+//   - Other browsers send the key while the syllable is still open, and most send it once more when it is in. Tab is kept from
+//     moving the focus, and pressed again here if the browser did not.
+// Listens on the window: a host may take the second Tab for itself (a suggestion list) before it gets to the editor.
+const SAFARI_MAC = typeof navigator !== "undefined" && /Apple Computer/.test(navigator.vendor || "") && !/Mobile\//.test(navigator.userAgent) && !(navigator.maxTouchPoints > 2);
+const HANGUL_END = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]$/;
+export const keyAfterSyllable = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.view = view;
+    this.tab = null; // a Tab pressed while a syllable was open: { shiftKey, at }
+    this.win = view.dom.ownerDocument.defaultView;
+    this.onKey = (e) => this.key(e);
+    this.win.addEventListener("keydown", this.onKey, true);
+  }
+  key(e, safari = SAFARI_MAC) {
+    if (e.target !== this.view.contentDOM) return; // table cells are native inputs
+    this.tab = null;
+    if (e.isComposing || e.keyCode === 229) {
+      if ((e.key !== "Tab" && e.code !== "Tab") || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      this.tab = { shiftKey: e.shiftKey, at: Date.now() };
+    } else if (safari && !this.view.composing) (this.last = e).synthetic = true; // kept: WebKit may drop the mark with the wrapper
+  }
+  ended(text) {
+    const tab = this.tab;
+    if (!tab || Date.now() - tab.at > 300 || !HANGUL_END.test(text || "")) return; // ended by something else than this Tab
+    setTimeout(() => {
+      if (this.tab !== tab || this.view.composing || !this.view.hasFocus) return; // the browser sent it, or the user moved on
+      const e = new KeyboardEvent("keydown", { key: "Tab", code: "Tab", keyCode: 9, which: 9, shiftKey: tab.shiftKey, bubbles: true, cancelable: true });
+      e.synthetic = true;
+      this.view.contentDOM.dispatchEvent(e);
+    }, 40);
+  }
+  destroy() { this.win.removeEventListener("keydown", this.onKey, true); }
+}, { eventHandlers: { compositionend(e) { if (e.target === this.view.contentDOM) this.ended(e.data); } } });
+
 export const editKeys = Prec.high(keymap.of([
   { key: "Enter", run: enterList },
   { key: "Backspace", run: backspaceAfterTable(tablesOf) },
@@ -329,9 +366,9 @@ export const editKeys = Prec.high(keymap.of([
   { key: "Home", run: homeToContent },
   { mac: "Cmd-ArrowLeft", run: homeToContent },
   { key: "Tab", run: (v) => shiftLines(v, 1), shift: (v) => shiftLines(v, -1) },
-  { key: "Mod-b", run: formatWith(toggleBoldSelection) },
-  { key: "Mod-u", run: formatWith(toggleUnderlineSelection) },
+  { key: "Mod-b", run: formatKey("bold") },
+  { key: "Mod-u", run: formatKey("underline") },
   // Alt+Shift+5 as in Google Docs. Ctrl/⌘+Shift+X was too close to Ctrl+X (cut). CodeMirror matches the
   // shifted digit through its keyCode fallback, so "%" on US layouts and other layouts both work.
-  { key: "Alt-Shift-5", run: formatWith(toggleStrikeSelection) },
+  { key: "Alt-Shift-5", run: formatKey("strike") },
 ]));
